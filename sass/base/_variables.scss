@@ -189,7 +189,6 @@ $color--shadow: $color--gray;
   --#{$prefix}color--object-type--region: var(--#{$prefix}color--mid-teal--rgb);
   --#{$prefix}color--object-type--block: var(--#{$prefix}color--mid-olive--rgb);
   --#{$prefix}color--object-type--field: var(--#{$prefix}color--dark-forest--rgb);
-  --#{$prefix}color--object-type--menu: var(--#{$prefix}color--mid-brown--rgb);
   --#{$prefix}color--object-type--container: var(--#{$prefix}color--dark-blue--rgb);
   --#{$prefix}color--object-type--feed_icon: var(--#{$prefix}color--dark-teal--rgb);
   --#{$prefix}color--object-type--form: var(--#{$prefix}color--dark-olive--rgb);
@@ -353,7 +352,6 @@ $color--shadow: $color--gray;
   --#{$prefix}controller--activation-form-wrapper--column-gap: var(--#{$prefix}controller--gutter);
   --#{$prefix}controller--activation-form-wrapper--flex-direction: row;
   --#{$prefix}controller--activation-form-wrapper--justify-content: flex-start;
-  --#{$prefix}controller--activation-form-wrapper--flex-direction: row;
 
   // Content Auto-scroll.
   --#{$prefix}controller--content-auto-scroll--background-color: transparent;
@@ -419,7 +417,7 @@ $color--shadow: $color--gray;
   --#{$prefix}list-element--list-item--activation--font-weight: var(--#{$prefix}font-weight--content);
   --#{$prefix}list-element--list-item--activation--line-height: 1.5;
   --#{$prefix}list-element--list-item--activation--padding: 0;
-  --#{$prefix}list-element--list-item--activation--label--min-width: to-rem(100px);
+  --#{$prefix}list-element--list-item--activation--label--min-width: #{functions.to-rem(100px)};
   --#{$prefix}list-element--list-item--visibility--cursor: pointer;
   --#{$prefix}list-element--list-item--visibility--margin-left: 0;
 
