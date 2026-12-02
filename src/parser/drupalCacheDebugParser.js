@@ -1,6 +1,7 @@
 import { createEmptyCacheElement } from '../model/cacheElement.js';
 import { LAYER_ATTRIBUTES } from '../constants.js';
 import { findBoundedElementSibling } from './boundedElementSibling.js';
+import { uniqueId } from '../uniqueId.js';
 
 /**
  * Parses Drupal's render-cache debug HTML comments (`renderer.config.debug`
@@ -116,7 +117,7 @@ export function parseCacheDebugElements(root = document.body, seenBlocks = new W
       if (!alreadyMatched) {
         current.dataNode = dataNode ?? null;
         current.startComment = startNode;
-        current.id = `cache-element-${Math.random().toString(36).substring(7)}`;
+        current.id = uniqueId('cache-element');
         if (dataNode) dataNode.setAttribute(LAYER_ATTRIBUTES.cacheLayerId, current.id);
         seenBlocks.add(startNode);
         cacheElements.push(current);

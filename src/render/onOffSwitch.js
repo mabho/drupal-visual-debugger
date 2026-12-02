@@ -1,4 +1,5 @@
 import { CLASS_NAMES } from '../constants.js';
+import { uniqueId } from '../uniqueId.js';
 
 /**
  * Builds a small on/off switch: a wrapper div holding a (visually hidden,
@@ -80,8 +81,7 @@ export function createOnOffSwitch({
   );
 
   if (label) {
-    // Unique id for the label association — many of these exist at once.
-    input.id = `vd-switch-${Math.random().toString(36).substring(7)}`;
+    input.id = uniqueId('vd-switch');
 
     const labelEl = document.createElement('label');
     labelEl.setAttribute('for', input.id);

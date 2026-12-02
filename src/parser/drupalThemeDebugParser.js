@@ -1,6 +1,7 @@
 import { createEmptyThemeElement } from '../model/themeElement.js';
 import { LAYER_ATTRIBUTES } from '../constants.js';
 import { findBoundedElementSibling } from './boundedElementSibling.js';
+import { uniqueId } from '../uniqueId.js';
 
 /**
  * The one part of the library that is genuinely Drupal-specific: reads
@@ -111,7 +112,7 @@ export function parseThemeDebugElements(root = document.body) {
 
       if (dataNode && !alreadyMatched) {
         current.dataNode = dataNode;
-        current.id = `element-${Math.random().toString(36).substring(7)}`;
+        current.id = uniqueId('element');
         dataNode.setAttribute(LAYER_ATTRIBUTES.layerId, current.id);
         themeElements.push(current);
       }
