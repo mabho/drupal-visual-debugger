@@ -8,10 +8,9 @@ import { createOnOffSwitch } from './onOffSwitch.js';
 import panelStyles from '../../generated/panelStyles.css';
 
 /**
- * Builds the fly-out inspector panel: activation toggle, tabbed
- * Selected/Items (Listed/Branched/Grouped sub-views) views, active
- * element info, theme suggestions, template file path, and the
- * click-drag resize handle.
+ * Builds the fly-out inspector panel: activation toggle, active element
+ * info, the Selected / Items (Listed/Branched/Grouped sub-views) / Cache
+ * tabs, and the click-drag resize handle.
  *
  * A factory, not a singleton — each call returns an independent instance
  * with its own closured state.
@@ -61,40 +60,17 @@ export function createControllerPanel(options = {}) {
   let handleSliderMouseUp = null;
   // Watches document.body; disconnected in destroy().
   let bodyOffsetObserver = null;
-  // Branched sub-view state. `collapsedById` (keyed by `themeElement.id`)
-  // tracks collapse state across `rebuildBranchedView`'s full rebuilds; no
-  // entry means expanded. Entries are deleted in `removeThemeElement`.
-  let collapsedById = new Map();
-  let branchedViewBuilt = false;
-  let branchedViewDirty = false;
-  let branchedRefreshScheduled = false;
-  // Grouped sub-view state, mirroring Branched's above. `groupCollapsedByType`
-  // is keyed by `objectType` (groups are per-type, not per-element).
-  // `groupSectionsByType`/`currentGroupTypes` are rebuilt fresh each
-  // `rebuildGroupedView` call but must survive individual disclosure
-  // toggles and Aggregate-switch clicks between rebuilds.
-  // `aggregateSwitchControl` is the Aggregate switch's own on/off control.
-  let groupCollapsedByType = new Map();
-  let groupedViewBuilt = false;
-  let groupedViewDirty = false;
-  let groupedRefreshScheduled = false;
+  // Collapse state that survives Branched/Grouped's full rebuilds: keyed
+  // by `themeElement.id` and by `objectType`; no entry means expanded.
+  const collapsedById = new Map();
+  const groupCollapsedByType = new Map();
+  // Rebuilt with each Grouped rebuild, but read by the Aggregate switch
+  // and group disclosures in between.
   let groupSectionsByType = new Map();
   let currentGroupTypes = null;
   let aggregateSwitchControl = null;
-
-  /**
-   * The element the "Selected Element" panel should currently show —
-   * whatever's hovered takes priority over whatever's clicked/selected,
-   * and `null` if neither is set. Despite the name, this can hold a
-   * `CacheElement` just as well as a `ThemeElement`: both `overlay` and
-   * `cacheOverlay` report through this same panel via the same
-   * `ControllerHooks` interface (see `index.js`).
-   *
-   * @returns {import('../model/themeElement.js').ThemeElement|import('../model/cacheElement.js').CacheElement|null}
-   */
-  function getSelectedThemeElement() {
-    return activeThemeElement || defaultThemeElement || null;
-  }
+  const branchedView = createLazySubView(CLASS_NAMES.branchedElementContent, rebuildBranchedView);
+  const groupedView = createLazySubView(CLASS_NAMES.groupedElementContent, rebuildGroupedView);
 
   /**
    * Is `element` a `CacheElement`? Distinguishes the two kinds of
@@ -250,39 +226,11 @@ export function createControllerPanel(options = {}) {
     const tabsRow = document.createElement('div');
     tabsRow.classList.add(CLASS_NAMES.tabsNavigationTabs);
 
-    const tabs = [
-      {
-        id: IDS.controllerButtonSelected,
-        label: strings.tabSelected,
-        targetId: IDS.controllerElementSelected,
-        extraClasses: [CLASS_NAMES.tabsNavigationTabSelected],
-      },
-      {
-        id: IDS.controllerButtonList,
-        label: strings.tabItems,
-        targetId: IDS.controllerElementList,
-      },
-    ];
-
-    if (cacheElements.length > 0) {
-      tabs.push({
-        id: IDS.controllerButtonCache,
-        label: strings.tabCache,
-        targetId: IDS.controllerElementCache,
-      });
-    }
-
-    tabs.forEach((tab) => {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.id = tab.id;
-      button.setAttribute('data-target-tab', tab.targetId);
-      button.setAttribute('aria-label', tab.label);
-      button.classList.add(CLASS_NAMES.tabsNavigationTab, ...(tab.extraClasses || []));
-      button.textContent = tab.label;
-      button.addEventListener('click', () => switchToTab(tab.targetId));
-      tabsRow.appendChild(button);
-    });
+    tabsRow.append(
+      createTabButton(IDS.controllerButtonSelected, strings.tabSelected, IDS.controllerElementSelected, [CLASS_NAMES.tabsNavigationTabSelected]),
+      createTabButton(IDS.controllerButtonList, strings.tabItems, IDS.controllerElementList),
+    );
+    if (cacheElements.length > 0) tabsRow.appendChild(createCacheTabButton());
 
     const separator = document.createElement('div');
     separator.classList.add(CLASS_NAMES.tabsNavigationSeparator);
@@ -292,13 +240,41 @@ export function createControllerPanel(options = {}) {
   }
 
   /**
+   * Builds one tab button that switches to `targetId` on click.
+   *
+   * @param {string} id
+   * @param {string} label
+   * @param {string} targetId The tab panel's element `id`.
+   * @param {string[]} [extraClasses]
+   * @returns {Element}
+   */
+  function createTabButton(id, label, targetId, extraClasses = []) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.id = id;
+    button.setAttribute('data-target-tab', targetId);
+    button.setAttribute('aria-label', label);
+    button.classList.add(CLASS_NAMES.tabsNavigationTab, ...extraClasses);
+    button.textContent = label;
+    button.addEventListener('click', () => switchToTab(targetId));
+    return button;
+  }
+
+  /**
+   * @returns {Element} The Cache tab's button.
+   */
+  function createCacheTabButton() {
+    return createTabButton(IDS.controllerButtonCache, strings.tabCache, IDS.controllerElementCache);
+  }
+
+  /**
    * Activates a tab: shows the panel matching `targetId` and hides its
    * siblings, and marks the corresponding tab button active. A no-op if
    * either the button or the panel can't be found (e.g. called before
    * `generateControllerLayer` has finished building the DOM).
    *
    * @param {string} targetId The target panel's element `id` — one of
-   *   `IDS.controllerElementSelected`/`controllerElementList`.
+   *   `IDS.controllerElementSelected`/`controllerElementList`/`controllerElementCache`.
    * @returns {void}
    */
   function switchToTab(targetId) {
@@ -333,7 +309,7 @@ export function createControllerPanel(options = {}) {
     layer.classList.add(CLASS_NAMES.listElement, CLASS_NAMES.navTarget);
 
     const switcher = generateItemsSubViewSwitcher();
-    const allElementsRow = generateAllElementsRow();
+    const allElementsRow = generateAllElementsRow(() => themeElements, overlay);
 
     // Not `CLASS_NAMES.navTarget` on the sub-view containers: their own
     // `__content` rules already set `display: flex` at the same
@@ -356,17 +332,17 @@ export function createControllerPanel(options = {}) {
   }
 
   /**
-   * Builds the single "All Elements" on/off switch shared by all three
-   * Items sub-views — one element, placed once under the sub-view
-   * switcher (see `generateItemsTab`), outside the sub-views' own content
-   * containers so it survives Branched's/Grouped's rebuilds untouched.
+   * Builds an "All Elements" on/off switch that shows/hides every element
+   * `getElements()` returns. A pure batch action: it shows the state last
+   * set, not individual elements drifting out of sync. The Items tab
+   * places it outside the sub-views, so Branched/Grouped rebuilds leave it alone.
    *
-   * A pure batch action: always shows the state you last set it to,
-   * doesn't track individual elements drifting out of sync.
-   *
+   * @param {() => Array<{instanceLayer: Element|null}>} getElements Read on
+   *   each click, so later additions are included.
+   * @param {ReturnType<typeof import('./overlayLayer.js').createOverlayEngine>|null} engine
    * @returns {Element} The row, not yet attached to the DOM.
    */
-  function generateAllElementsRow() {
+  function generateAllElementsRow(getElements, engine) {
     const allItem = document.createElement('div');
     allItem.classList.add(CLASS_NAMES.listElementItemSelectAll);
 
@@ -383,7 +359,7 @@ export function createControllerPanel(options = {}) {
     allSwitch.wrapper.addEventListener('click', () => {
       const next = !allSwitch.input.checked;
       allSwitch.setChecked(next);
-      themeElements.forEach((themeElement) => overlay?.setThemeElementVisible(themeElement, next));
+      getElements().forEach((element) => engine?.setThemeElementVisible(element, next));
     });
 
     allItem.appendChild(allSwitch.wrapper);
@@ -391,38 +367,30 @@ export function createControllerPanel(options = {}) {
   }
 
   /**
-   * Builds the activation (select/deselect) and visibility (show/hide)
-   * switches shared by all Items sub-view rows and the Cache tab's own
-   * rows, plus the `applyVisible` sync function each registers as its
-   * `listRow`/`treeRow`/`groupedRow`/`cacheRow`.setVisible. Generic over
-   * which overlay engine drives it and what the element actually is.
+   * Builds a row's activation (select) and visibility (show/hide)
+   * switches for `element`, wired to `engine`, and registers the row in
+   * `element.rows` under `view` so the engine can keep it in sync.
    *
-   * @param {{objectType: string|null}} element The element this row
-   *   represents — only `.objectType` is read directly here (for the
-   *   per-type color class); the rest is passed through opaquely to `overlay`.
+   * @param {{objectType: string|null, rows: Map<string, object>}} element
+   * @param {Element} item The row's container — scrolled to on selection,
+   *   removed by the registered row's `remove()`.
    * @param {object} options
-   * @param {ReturnType<typeof import('./overlayLayer.js').createOverlayEngine>|null} options.overlay
-   *   The overlay engine instance driving this element.
+   * @param {string} options.view Key in `element.rows`.
+   * @param {ReturnType<typeof import('./overlayLayer.js').createOverlayEngine>|null} options.engine
    * @param {string} options.label Activation switch label.
-   * @param {boolean} options.initialSelected Real current selection state
-   *   — pass `overlay?.isThemeElementSelected(element) ?? false`.
-   * @param {boolean} options.initialVisible Real current visibility state
-   *   — pass `overlay?.isThemeElementVisible(element) ?? true`.
-   * @param {(visible: boolean) => void} [options.onVisibilityToggled]
-   *   Run after the visibility switch's own click applies
-   *   `overlay.setThemeElementVisible` — Branched rows use this to
-   *   cascade to descendants; only from a real click, never from a
-   *   passive `applyVisible` sync.
-   * @returns {{
-   *   activation: ReturnType<typeof createOnOffSwitch>,
-   *   visibility: ReturnType<typeof createOnOffSwitch>,
-   *   applyVisible: (visible: boolean) => void,
-   * }}
+   * @param {(item: Element) => void} [options.reveal] Makes `item`
+   *   renderable (e.g. expands collapsed ancestors) before scrolling to it.
+   * @param {(visible: boolean) => void} [options.onVisible] Runs on every
+   *   visibility change, from any source.
+   * @param {(visible: boolean) => void} [options.onVisibilityToggled] Runs
+   *   only after this row's own visibility click (e.g. Branched's cascade).
+   * @returns {{activation: ReturnType<typeof createOnOffSwitch>, visibility: ReturnType<typeof createOnOffSwitch>}}
    */
-  function buildRowControls(element, { overlay, label, initialSelected, initialVisible, onVisibilityToggled }) {
+  function buildElementRow(element, item, { view, engine, label, reveal, onVisible, onVisibilityToggled }) {
+    const initialVisible = engine?.isThemeElementVisible(element) ?? true;
     const activation = createOnOffSwitch({
       label,
-      checked: initialSelected,
+      checked: engine?.isThemeElementSelected(element) ?? false,
       wrapperClasses: [CLASS_NAMES.listItemActivation, CLASS_NAMES.objectTypeTyped(element.objectType)],
       wrapperAttributes: { [LAYER_ATTRIBUTES.visible]: String(initialVisible) },
       iconOn: CLASS_NAMES.iconSelectedTrue,
@@ -430,15 +398,14 @@ export function createControllerPanel(options = {}) {
     });
 
     activation.wrapper.addEventListener('click', () => {
-      // A row hidden elsewhere (e.g. Grouped's own group switch), or
-      // (Branched only) by a hidden ancestor's cascade, shouldn't be
-      // selectable.
+      // A hidden element (e.g. by its group's switch or a hidden Branched
+      // ancestor) isn't selectable.
       if (activation.wrapper.getAttribute(LAYER_ATTRIBUTES.visible) === 'true') {
-        overlay?.toggleThemeElementSelection(element);
+        engine?.toggleThemeElementSelection(element);
       }
     });
-    activation.wrapper.addEventListener('mouseenter', () => overlay?.hoverThemeElement(element));
-    activation.wrapper.addEventListener('mouseleave', () => overlay?.unhoverThemeElement(element));
+    activation.wrapper.addEventListener('mouseenter', () => engine?.hoverThemeElement(element));
+    activation.wrapper.addEventListener('mouseleave', () => engine?.unhoverThemeElement(element));
 
     const visibility = createOnOffSwitch({
       checked: initialVisible,
@@ -447,80 +414,95 @@ export function createControllerPanel(options = {}) {
       iconOff: CLASS_NAMES.iconToggleOff,
     });
 
-    /**
-     * Syncs this row's visibility switch + disabled look, without
-     * touching the overlay — used by this row's own click and by
-     * listRow/treeRow/groupedRow/cacheRow.setVisible.
-     *
-     * @param {boolean} visible New visibility state to reflect.
-     * @returns {void}
-     */
-    function applyVisible(visible) {
+    const applyVisible = (visible) => {
       visibility.setChecked(visible);
-      activation.wrapper.classList.toggle(CLASS_NAMES.inputWrapperDisabled, !visible);
       activation.wrapper.setAttribute(LAYER_ATTRIBUTES.visible, String(visible));
-    }
+    };
 
     visibility.wrapper.addEventListener('click', () => {
       const nextVisible = !visibility.input.checked;
       applyVisible(nextVisible);
-      overlay?.setThemeElementVisible(element, nextVisible);
+      engine?.setThemeElementVisible(element, nextVisible);
       onVisibilityToggled?.(nextVisible);
     });
 
-    return { activation, visibility, applyVisible };
+    element.rows.set(view, {
+      setActivated: (checked) => {
+        activation.setChecked(checked);
+        if (!checked) return;
+        reveal?.(item);
+        scrollRowIntoView(item);
+      },
+      setVisible: (visible) => {
+        applyVisible(visible);
+        onVisible?.(visible);
+      },
+      remove: () => item.remove(),
+    });
+
+    return { activation, visibility };
   }
 
   /**
-   * Builds the Listed sub-view's content: one `generateListItem` row per
-   * theme element, in document order.
+   * Builds the Listed sub-view's content: one row per theme element, in
+   * document order.
    *
    * @returns {Element} The Listed sub-view content, not yet attached to the DOM.
    */
   function generateListedSubView() {
     const content = document.createElement('div');
     content.classList.add(CLASS_NAMES.listElementContent);
-
-    themeElements.forEach((themeElement) => {
-      content.appendChild(generateListItem(themeElement));
-    });
-
+    themeElements.forEach((themeElement) => content.appendChild(generateItemRow(themeElement, 'listed')));
     return content;
   }
 
   /**
-   * Builds one Listed-sub-view row for a single theme element, via
-   * `buildRowControls` (no cascade hook — flat rows have no descendants).
-   * Registers `themeElement.listRow`, a slot separate from `treeRow`/
-   * `groupedRow` (see themeElement.js).
+   * Builds a flat Items-tab row (Listed or Grouped) for a theme element.
    *
    * @param {import('../model/themeElement.js').ThemeElement} themeElement
-   *   The theme element this row represents.
-   * @returns {Element} The list item, not yet attached to the DOM.
+   * @param {'listed'|'grouped'} view
+   * @param {{reveal?: (item: Element) => void, onVisible?: (visible: boolean) => void}} [hooks]
+   *   Passed through to `buildElementRow`.
+   * @returns {Element} The row, not yet attached to the DOM.
    */
-  function generateListItem(themeElement) {
+  function generateItemRow(themeElement, view, hooks = {}) {
     const item = document.createElement('div');
     item.classList.add(CLASS_NAMES.listItem);
 
-    const { activation, visibility, applyVisible } = buildRowControls(themeElement, {
-      overlay,
+    const { activation, visibility } = buildElementRow(themeElement, item, {
+      view,
+      engine: overlay,
       label: themeElement.propertyHook,
-      initialSelected: overlay?.isThemeElementSelected(themeElement) ?? false,
-      initialVisible: overlay?.isThemeElementVisible(themeElement) ?? true,
+      ...hooks,
     });
-
-    themeElement.listRow = {
-      // Scrolls into view on selection from anywhere, not just this row.
-      setActivated: (checked) => {
-        activation.setChecked(checked);
-        if (checked) scrollRowIntoView(item);
-      },
-      setVisible: applyVisible,
-      remove: () => item.remove(),
-    };
 
     item.append(activation.wrapper, visibility.wrapper);
     return item;
+  }
+
+  /**
+   * Builds an expand/collapse button toggling `collapsedClass` on `container`.
+   *
+   * @param {Element} container The element that collapses.
+   * @param {string} buttonClass
+   * @param {string} collapsedClass
+   * @param {() => boolean} toggleState Flips the caller's stored state and
+   *   returns the new "collapsed" value.
+   * @returns {{button: Element, applyCollapsed: (collapsed: boolean) => void}}
+   */
+  function createDisclosure(container, buttonClass, collapsedClass, toggleState) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.classList.add(buttonClass, CLASS_NAMES.iconNavigateNext);
+    button.setAttribute('aria-label', strings.toggleExpandCollapse);
+
+    const applyCollapsed = (collapsed) => {
+      container.classList.toggle(collapsedClass, collapsed);
+      button.setAttribute('aria-expanded', String(!collapsed));
+    };
+    button.addEventListener('click', () => applyCollapsed(toggleState()));
+
+    return { button, applyCollapsed };
   }
 
   /**
@@ -621,16 +603,12 @@ export function createControllerPanel(options = {}) {
   }
 
   /**
-   * Builds one Branched-sub-view row for `themeElement`: the same
-   * switches as `generateListItem`, plus a disclosure icon and (if it has
-   * children) a nested children container of recursively-built child
-   * rows. A childless element still gets a static "minus" glyph in the
-   * same slot, to keep rows aligned with siblings that do have a
-   * disclosure triangle. Registers `themeElement.treeRow`, separate from
-   * `listRow` (see themeElement.js).
+   * Builds one Branched-sub-view row for `themeElement`, plus (if it has
+   * children) a nested container of recursively-built child rows. A
+   * childless element gets a static "minus" glyph in the disclosure slot,
+   * keeping its row aligned with siblings that have a disclosure button.
    *
    * @param {import('../model/themeElement.js').ThemeElement} themeElement
-   *   The theme element this row represents.
    * @param {Map<import('../model/themeElement.js').ThemeElement, import('../model/themeElement.js').ThemeElement[]>} childrenOf
    *   The full tree's children-by-parent map, from `deriveThemeElementTree`.
    * @returns {Element} The tree item, not yet attached to the DOM.
@@ -648,63 +626,30 @@ export function createControllerPanel(options = {}) {
     let childrenContainer = null;
 
     if (children.length > 0) {
-      disclosure = document.createElement('button');
-      disclosure.type = 'button';
-      disclosure.classList.add(CLASS_NAMES.branchedItemDisclosure, CLASS_NAMES.iconNavigateNext);
-      disclosure.setAttribute('aria-label', strings.toggleExpandCollapse);
+      const { button, applyCollapsed } = createDisclosure(item, CLASS_NAMES.branchedItemDisclosure, CLASS_NAMES.branchedItemCollapsed, () => {
+        const collapsed = !collapsedById.get(themeElement.id);
+        collapsedById.set(themeElement.id, collapsed);
+        return collapsed;
+      });
+      applyCollapsed(collapsedById.get(themeElement.id) ?? false);
+      disclosure = button;
 
       childrenContainer = document.createElement('div');
       childrenContainer.classList.add(CLASS_NAMES.branchedItemChildren);
       children.forEach((child) => childrenContainer.appendChild(generateTreeItem(child, childrenOf)));
-
-      /**
-       * Applies a collapsed/expanded state to this node's DOM, without
-       * touching `collapsedById`.
-       *
-       * @param {boolean} collapsed
-       * @returns {void}
-       */
-      const applyCollapsed = (collapsed) => {
-        item.classList.toggle(CLASS_NAMES.branchedItemCollapsed, collapsed);
-        disclosure.setAttribute('aria-expanded', String(!collapsed));
-      };
-
-      disclosure.addEventListener('click', () => {
-        const collapsed = !collapsedById.get(themeElement.id);
-        collapsedById.set(themeElement.id, collapsed);
-        applyCollapsed(collapsed);
-      });
-
-      applyCollapsed(collapsedById.get(themeElement.id) ?? false);
     } else {
-      // A <span>, not a <button>: a leaf has nothing to expand, but still
-      // needs the same icon-width column reserved to keep rows aligned.
       disclosure = document.createElement('span');
       disclosure.classList.add(CLASS_NAMES.branchedItemDisclosure, CLASS_NAMES.iconMinus);
       disclosure.setAttribute('aria-hidden', 'true');
     }
 
-    const { activation, visibility, applyVisible } = buildRowControls(themeElement, {
-      overlay,
+    const { activation, visibility } = buildElementRow(themeElement, item, {
+      view: 'branched',
+      engine: overlay,
       label: themeElement.propertyHook,
-      initialSelected: overlay?.isThemeElementSelected(themeElement) ?? false,
-      initialVisible: overlay?.isThemeElementVisible(themeElement) ?? true,
+      reveal: expandCollapsedAncestors,
       onVisibilityToggled: (visible) => cascadeVisibilityToDescendants(themeElement, visible, childrenOf),
     });
-
-    themeElement.treeRow = {
-      // Same as `listRow`, plus expanding any collapsed ancestor first —
-      // a row inside a collapsed parent is `display:none`.
-      setActivated: (checked) => {
-        activation.setChecked(checked);
-        if (checked) {
-          expandCollapsedAncestors(item);
-          scrollRowIntoView(item);
-        }
-      },
-      setVisible: applyVisible,
-      remove: () => item.remove(),
-    };
 
     row.append(disclosure, activation.wrapper, visibility.wrapper);
     item.appendChild(row);
@@ -714,9 +659,7 @@ export function createControllerPanel(options = {}) {
   }
 
   /**
-   * Builds the Items tab's Listed/Branched/Grouped sub-view switcher —
-   * three buttons directly under the tab title, above all three
-   * sub-views' content.
+   * Builds the Items tab's Listed/Branched/Grouped sub-view switcher.
    *
    * @returns {Element} The switcher, not yet attached to the DOM.
    */
@@ -742,10 +685,8 @@ export function createControllerPanel(options = {}) {
   }
 
   /**
-   * Persists and applies a new Items sub-view choice — the click-driven
-   * entry point (always called well after the Items tab is live, so it
-   * operates on `panelRoot`, unlike `generateItemsTab`'s own initial
-   * application — see `applyItemsSubView`'s doc comment).
+   * Persists and applies a new Items sub-view choice (the click path; the
+   * Items tab is already attached by then, so this works on `panelRoot`).
    *
    * @param {'listed'|'branched'|'grouped'} subview
    * @returns {void}
@@ -757,8 +698,8 @@ export function createControllerPanel(options = {}) {
 
   /**
    * Shows the chosen sub-view's container and hides the others within
-   * `root`, updates the switcher buttons, and rebuilds Branched/Grouped
-   * if stale or never built (see `scheduleBranchedRefresh`).
+   * `root`, updates the switcher buttons, and brings Branched/Grouped up
+   * to date if chosen.
    *
    * @param {'listed'|'branched'|'grouped'} subview
    * @param {Element} root Subtree to query within — `panelRoot`, except
@@ -766,76 +707,73 @@ export function createControllerPanel(options = {}) {
    * @returns {void}
    */
   function applyItemsSubView(subview, root) {
-    const listedEl = root.querySelector(`.${CLASS_NAMES.listElementContent}`);
-    const branchedEl = root.querySelector(`.${CLASS_NAMES.branchedElementContent}`);
-    const groupedEl = root.querySelector(`.${CLASS_NAMES.groupedElementContent}`);
-    const switcher = root.querySelector(`.${CLASS_NAMES.itemsSubViewSwitcher}`);
-
-    listedEl?.classList.toggle(CLASS_NAMES.tabActive, subview === 'listed');
-    branchedEl?.classList.toggle(CLASS_NAMES.tabActive, subview === 'branched');
-    groupedEl?.classList.toggle(CLASS_NAMES.tabActive, subview === 'grouped');
-    switcher?.querySelectorAll(`.${CLASS_NAMES.itemsSubViewButton}`).forEach((button) => {
+    const containers = {
+      listed: CLASS_NAMES.listElementContent,
+      branched: CLASS_NAMES.branchedElementContent,
+      grouped: CLASS_NAMES.groupedElementContent,
+    };
+    Object.entries(containers).forEach(([id, containerClass]) => {
+      root.querySelector(`.${containerClass}`)?.classList.toggle(CLASS_NAMES.tabActive, id === subview);
+    });
+    root.querySelectorAll(`.${CLASS_NAMES.itemsSubViewButton}`).forEach((button) => {
       button.classList.toggle(CLASS_NAMES.tabActive, button.getAttribute('data-subview') === subview);
     });
 
-    if (subview === 'branched' && (branchedViewDirty || !branchedViewBuilt)) {
-      rebuildBranchedView(branchedEl);
+    if (subview === 'branched') branchedView.update(root);
+    if (subview === 'grouped') groupedView.update(root);
+  }
+
+  /**
+   * Tracks a sub-view that is rebuilt wholesale from `themeElements`:
+   * rebuilt when shown while stale, or — if already showing when it goes
+   * stale — on the next microtask.
+   *
+   * The microtask matters for correctness: `index.js` calls the panel's
+   * `removeThemeElement` before the overlay splices the element out of
+   * `themeElements`, so a synchronous rebuild would read a stale array.
+   *
+   * @param {string} containerClass The sub-view's content container class.
+   * @param {(container: Element) => void} rebuild Empties and refills `container`.
+   * @returns {{update: (root?: Element) => void, invalidate: () => void}}
+   */
+  function createLazySubView(containerClass, rebuild) {
+    let built = false;
+    let stale = false;
+    let scheduled = false;
+    const findContainer = (root = panelRoot) => root?.querySelector(`.${containerClass}`) ?? null;
+
+    function update(root) {
+      const container = findContainer(root);
+      if (!container || (built && !stale)) return;
+      rebuild(container);
+      built = true;
+      stale = false;
     }
-    if (subview === 'grouped' && (groupedViewDirty || !groupedViewBuilt)) {
-      rebuildGroupedView(groupedEl);
+
+    function invalidate() {
+      stale = true;
+      if (scheduled || !findContainer()?.classList.contains(CLASS_NAMES.tabActive)) return;
+      scheduled = true;
+      Promise.resolve().then(() => {
+        scheduled = false;
+        update();
+      });
     }
+
+    return { update, invalidate };
   }
 
   /**
    * Rebuilds the Branched sub-view's tree from scratch (see
    * `deriveThemeElementTree`). Collapse state survives via `collapsedById`.
    *
-   * @param {Element|null} [branchedEl] The Branched container to rebuild
-   *   into. Defaults to looking it up via `panelRoot`.
+   * @param {Element} container
    * @returns {void}
    */
-  function rebuildBranchedView(branchedEl = panelRoot?.querySelector(`.${CLASS_NAMES.branchedElementContent}`)) {
-    if (!branchedEl) return;
-
-    branchedEl.innerHTML = '';
+  function rebuildBranchedView(container) {
+    container.innerHTML = '';
     const { roots, childrenOf } = deriveThemeElementTree();
-    roots.forEach((themeElement) => branchedEl.appendChild(generateTreeItem(themeElement, childrenOf)));
-
-    branchedViewBuilt = true;
-    branchedViewDirty = false;
-  }
-
-  /**
-   * Is the Branched sub-view currently the one showing? Read by
-   * `scheduleBranchedRefresh` to decide whether to coalesce an immediate
-   * rebuild or just flag staleness for later.
-   *
-   * @returns {boolean}
-   */
-  function isBranchedSubViewActive() {
-    return panelRoot?.querySelector(`.${CLASS_NAMES.branchedElementContent}`)?.classList.contains(CLASS_NAMES.tabActive) ?? false;
-  }
-
-  /**
-   * Flags the Branched sub-view as needing a rebuild; if it's currently
-   * active, coalesces the rebuild via a microtask rather than running
-   * synchronously. Required for correctness, not just efficiency:
-   * `index.js`'s `reconcileDynamicContent` calls this panel's
-   * `removeThemeElement` *before* `overlayLayer.js`'s own splices the
-   * element out of `themeElements`, so a synchronous rebuild here would
-   * read a stale array mid-batch. If Branched isn't active, the rebuild
-   * happens lazily next time `applyItemsSubView` switches to it.
-   *
-   * @returns {void}
-   */
-  function scheduleBranchedRefresh() {
-    branchedViewDirty = true;
-    if (!isBranchedSubViewActive() || branchedRefreshScheduled) return;
-    branchedRefreshScheduled = true;
-    Promise.resolve().then(() => {
-      branchedRefreshScheduled = false;
-      if (branchedViewDirty) rebuildBranchedView();
-    });
+    roots.forEach((themeElement) => container.appendChild(generateTreeItem(themeElement, childrenOf)));
   }
 
   // ---- Items tab: Grouped sub-view + Aggregate switch --------------------
@@ -844,8 +782,7 @@ export function createControllerPanel(options = {}) {
    * Expands `item`'s own group if collapsed (a group has exactly one
    * possible collapsed ancestor, so a single `closest()` suffices — see
    * `expandCollapsedAncestors` for Branched's arbitrary-depth version).
-   * Reuses the group's disclosure button's click handling, which also
-   * keeps the Aggregate switch in sync.
+   * Clicks the group's disclosure, which also keeps the Aggregate switch in sync.
    *
    * @param {Element} item A `.list-item` row inside a Grouped-sub-view
    *   group, possibly currently collapsed.
@@ -857,56 +794,10 @@ export function createControllerPanel(options = {}) {
   }
 
   /**
-   * Builds one Grouped-sub-view member row for `themeElement` — the same
-   * switches as `generateListItem` (flat, no cascade). Registers
-   * `themeElement.groupedRow`, separate from `listRow`/`treeRow`.
-   *
-   * @param {import('../model/themeElement.js').ThemeElement} themeElement
-   *   The theme element this row represents.
-   * @returns {Element} The row, not yet attached to the DOM.
-   */
-  function generateGroupedItem(themeElement) {
-    const item = document.createElement('div');
-    item.classList.add(CLASS_NAMES.listItem);
-
-    const { activation, visibility, applyVisible } = buildRowControls(themeElement, {
-      overlay,
-      label: themeElement.propertyHook,
-      initialSelected: overlay?.isThemeElementSelected(themeElement) ?? false,
-      initialVisible: overlay?.isThemeElementVisible(themeElement) ?? true,
-    });
-
-    themeElement.groupedRow = {
-      setActivated: (checked) => {
-        activation.setChecked(checked);
-        if (checked) {
-          expandCollapsedGroupAncestor(item);
-          scrollRowIntoView(item);
-        }
-      },
-      // Runs for a visibility change from *any* source (this row's own
-      // click, another sub-view's row, a direct overlay click) — not just
-      // this row's own switch, so
-      // `applyVisible` alone (this row's own visuals) isn't enough; the
-      // owning group's switch needs the same immediate resync. See
-      // `syncGroupSwitchForType`'s doc comment for the "at least one
-      // member visible" semantics this implements.
-      setVisible: (visible) => {
-        applyVisible(visible);
-        syncGroupSwitchForType(themeElement.objectType);
-      },
-      remove: () => item.remove(),
-    };
-
-    item.append(activation.wrapper, visibility.wrapper);
-    return item;
-  }
-
-  /**
    * A click on a group's switch sets every member's overlay to `visible`.
-   * The checked state isn't sticky — each member's `groupedRow.setVisible`
-   * calls `syncGroupSwitchForType`, converging the switch to the real
-   * "at least one member visible" state.
+   * The checked state isn't sticky — each member's `'grouped'` row calls
+   * `syncGroupSwitchForType`, converging the switch to the real "at least
+   * one member visible" state.
    *
    * @param {ReturnType<typeof createOnOffSwitch>} groupSwitch
    * @param {import('../model/themeElement.js').ThemeElement[]} members
@@ -920,18 +811,13 @@ export function createControllerPanel(options = {}) {
   }
 
   /**
-   * Builds one Grouped-sub-view group for `type`/`members`: a header row
-   * (disclosure button — a group always has ≥1 member, so it's always
-   * real/interactive — plus the batch on/off switch, reusing the shared
-   * per-type switch styling verbatim) and a children container of member
-   * rows. Registers this group's collapse-toggle into
-   * `groupSectionsByType` so the Aggregate switch can bulk-collapse/
-   * expand without a full `rebuildGroupedView`.
+   * Builds one Grouped-sub-view group for `type`/`members`: a header
+   * (disclosure button plus a batch show/hide switch for the whole group)
+   * and the member rows. Registers the group in `groupSectionsByType` so
+   * the Aggregate switch can collapse/expand it without a rebuild.
    *
-   * The switch's checked state is a live minimum-threshold read of member
-   * visibility (`members.some(...)`, kept in sync by
-   * `syncGroupSwitchForType`) — never hardcoded, since this group is torn
-   * down and rebuilt on every dynamic content change.
+   * The switch reads "on" while at least one member is visible (kept in
+   * sync by `syncGroupSwitchForType`).
    *
    * @param {string} type The `objectType` this group represents.
    * @param {import('../model/themeElement.js').ThemeElement[]} members
@@ -944,41 +830,26 @@ export function createControllerPanel(options = {}) {
     const header = document.createElement('div');
     header.classList.add(CLASS_NAMES.groupedItemHeader);
 
-    const disclosure = document.createElement('button');
-    disclosure.type = 'button';
-    disclosure.classList.add(CLASS_NAMES.groupedItemDisclosure, CLASS_NAMES.iconNavigateNext);
-    disclosure.setAttribute('aria-label', strings.toggleExpandCollapse);
+    const { button: disclosure, applyCollapsed } = createDisclosure(groupEl, CLASS_NAMES.groupedItemDisclosure, CLASS_NAMES.groupedItemCollapsed, () => {
+      const collapsed = !groupCollapsedByType.get(type);
+      groupCollapsedByType.set(type, collapsed);
+      syncAggregateSwitchState();
+      return collapsed;
+    });
+    applyCollapsed(groupCollapsedByType.get(type) ?? false);
 
     const childrenContainer = document.createElement('div');
     childrenContainer.classList.add(CLASS_NAMES.groupedItemChildren);
-    members.forEach((themeElement) => childrenContainer.appendChild(generateGroupedItem(themeElement)));
-
-    /**
-     * Applies a collapsed/expanded state to this group's DOM, without
-     * touching `groupCollapsedByType`.
-     *
-     * @param {boolean} collapsed
-     * @returns {void}
-     */
-    const applyCollapsed = (collapsed) => {
-      groupEl.classList.toggle(CLASS_NAMES.groupedItemCollapsed, collapsed);
-      disclosure.setAttribute('aria-expanded', String(!collapsed));
-    };
-
-    disclosure.addEventListener('click', () => {
-      const collapsed = !groupCollapsedByType.get(type);
-      groupCollapsedByType.set(type, collapsed);
-      applyCollapsed(collapsed);
-      syncAggregateSwitchState();
-    });
-
-    applyCollapsed(groupCollapsedByType.get(type) ?? false);
+    members.forEach((themeElement) => childrenContainer.appendChild(generateItemRow(themeElement, 'grouped', {
+      reveal: expandCollapsedGroupAncestor,
+      onVisible: () => syncGroupSwitchForType(type),
+    })));
 
     const initialGroupVisible = members.some((themeElement) => overlay?.isThemeElementVisible(themeElement) ?? true);
     const groupSwitch = createOnOffSwitch({
       label: `${type} - (${members.length})`,
       checked: initialGroupVisible,
-      wrapperClasses: [CLASS_NAMES.filtersElementItemActivation, CLASS_NAMES.objectType, CLASS_NAMES.objectTypeTyped(type)],
+      wrapperClasses: [CLASS_NAMES.groupedItemSwitch, CLASS_NAMES.objectType, CLASS_NAMES.objectTypeTyped(type)],
       wrapperAttributes: { [LAYER_ATTRIBUTES.visible]: String(initialGroupVisible) },
       iconOn: CLASS_NAMES.iconToggleOn,
       iconOff: CLASS_NAMES.iconToggleOff,
@@ -998,11 +869,8 @@ export function createControllerPanel(options = {}) {
   }
 
   /**
-   * Recomputes and pushes a group's switch to reflect real member
-   * visibility — "on" if at least one member is visible, "off" only once
-   * every member is hidden. Called from every member's
-   * `groupedRow.setVisible`, for a change from any source. No-op if
-   * `type` has no registered group.
+   * Resyncs a group's switch to its members' real visibility — "on" if at
+   * least one member is visible. No-op if `type` has no group.
    *
    * @param {string} type The `objectType` whose group switch to resync.
    * @returns {void}
@@ -1016,8 +884,7 @@ export function createControllerPanel(options = {}) {
   }
 
   /**
-   * Is every current group collapsed? Backs the Aggregate switch's
-   * displayed state (see `syncAggregateSwitchState`).
+   * Is every current group collapsed? Backs the Aggregate switch's state.
    *
    * @param {Map<string, import('../model/themeElement.js').ThemeElement[]>} groups
    * @returns {boolean}
@@ -1027,9 +894,7 @@ export function createControllerPanel(options = {}) {
   }
 
   /**
-   * Pushes the Aggregate switch's live-computed checked state to its
-   * control. Called after any group's disclosure toggles and after a
-   * full rebuild.
+   * Pushes the Aggregate switch's computed state to its control.
    *
    * @returns {void}
    */
@@ -1039,14 +904,10 @@ export function createControllerPanel(options = {}) {
   }
 
   /**
-   * The Aggregate switch's click handler: a real bulk write, not just a
-   * recompute — flips every current group's `groupCollapsedByType` entry
-   * to `next` in one pass and updates each group's disclosure DOM directly
-   * via `groupSectionsByType` (rotate icon, hide/show its children
-   * container), without a full `rebuildGroupedView` — the same UI-only,
-   * no-rebuild-needed characteristic a single group's own disclosure has.
+   * The Aggregate switch's click: collapses (or expands) every current
+   * group in place, without a rebuild.
    *
-   * @param {boolean} next New collapsed state to apply to every group.
+   * @param {boolean} next New collapsed state for every group.
    * @returns {void}
    */
   function applyAggregateToAllGroups(next) {
@@ -1059,24 +920,17 @@ export function createControllerPanel(options = {}) {
   }
 
   /**
-   * Rebuilds the Grouped sub-view from scratch: the Aggregate header row
-   * plus one `generateGroupSection` per distinct `objectType`, bucketed
-   * fresh from `themeElements` each time (full rebuild, mirrors
-   * `rebuildBranchedView`).
+   * Rebuilds the Grouped sub-view from scratch: the Aggregate row plus one
+   * `generateGroupSection` per distinct `objectType`.
    *
-   * `groupCollapsedByType` survives the rebuild: pruned for removed
-   * types, and a brand-new type is seeded with `wasAggregated` (the
-   * Aggregate state from just before this rebuild) rather than the usual
-   * "expanded by default" — otherwise a new group arriving while
-   * Aggregate reads "on" would flip it to "off" on its own.
+   * `groupCollapsedByType` survives the rebuild: pruned for removed types,
+   * and a new type starts in the Aggregate state from before the rebuild —
+   * otherwise a group arriving while Aggregate reads "on" would flip it off.
    *
-   * @param {Element|null} [groupedEl] The Grouped container to rebuild
-   *   into. Defaults to looking it up via `panelRoot`.
+   * @param {Element} container
    * @returns {void}
    */
-  function rebuildGroupedView(groupedEl = panelRoot?.querySelector(`.${CLASS_NAMES.groupedElementContent}`)) {
-    if (!groupedEl) return;
-
+  function rebuildGroupedView(container) {
     const groups = new Map();
     themeElements.forEach((themeElement) => {
       if (!groups.has(themeElement.objectType)) groups.set(themeElement.objectType, []);
@@ -1091,7 +945,7 @@ export function createControllerPanel(options = {}) {
       if (!groupCollapsedByType.has(type)) groupCollapsedByType.set(type, wasAggregated);
     });
 
-    groupedEl.innerHTML = '';
+    container.innerHTML = '';
     groupSectionsByType = new Map();
 
     const aggregateRow = document.createElement('div');
@@ -1108,53 +962,21 @@ export function createControllerPanel(options = {}) {
       applyAggregateToAllGroups(!aggregateSwitchControl.input.checked);
     });
     aggregateRow.appendChild(aggregateSwitchControl.wrapper);
-    groupedEl.appendChild(aggregateRow);
+    container.appendChild(aggregateRow);
 
     groups.forEach((members, type) => {
-      groupedEl.appendChild(generateGroupSection(type, members));
+      container.appendChild(generateGroupSection(type, members));
     });
 
     currentGroupTypes = groups;
-    groupedViewBuilt = true;
-    groupedViewDirty = false;
     syncAggregateSwitchState();
-  }
-
-  /**
-   * Is the Grouped sub-view currently showing? Mirrors
-   * `isBranchedSubViewActive`.
-   *
-   * @returns {boolean}
-   */
-  function isGroupedSubViewActive() {
-    return panelRoot?.querySelector(`.${CLASS_NAMES.groupedElementContent}`)?.classList.contains(CLASS_NAMES.tabActive) ?? false;
-  }
-
-  /**
-   * Flags the Grouped sub-view as needing a rebuild, coalescing an
-   * immediate rebuild via a microtask if active — mirrors
-   * `scheduleBranchedRefresh`.
-   *
-   * @returns {void}
-   */
-  function scheduleGroupedRefresh() {
-    groupedViewDirty = true;
-    if (!isGroupedSubViewActive() || groupedRefreshScheduled) return;
-    groupedRefreshScheduled = true;
-    Promise.resolve().then(() => {
-      groupedRefreshScheduled = false;
-      if (groupedViewDirty) rebuildGroupedView();
-    });
   }
 
   // ---- Cache tab ------------------------------------------------------
 
   /**
    * Appends a field group to the Cache Details container: an `<h4>`
-   * heading (`label`) plus one copyable, label-less row per entry in
-   * `values` (one value per row, never comma-joined), wrapped in their
-   * own div so the container's flex gap visually separates field groups.
-   * A no-op if `values` is empty/absent.
+   * heading plus one copyable row per value. No-op if `values` is empty.
    *
    * @param {Element} container The Cache Details container.
    * @param {string} label
@@ -1176,13 +998,9 @@ export function createControllerPanel(options = {}) {
   }
 
   /**
-   * Builds one Cache-tab row for `cacheElement`. With a real `dataNode`,
-   * gets activation/visibility switches (`buildRowControls`, driven by
-   * `cacheOverlay`); otherwise a plain non-interactive label. Selecting
-   * shows details in the Selected Element panel, like an Items tab row.
-   * Label is `cacheElement.keys` joined (e.g. `entity_view:node:1:full`)
-   * when present, since every row would otherwise read "Cache Miss" —
-   * falls back to the Hit/Miss text on a cache hit (no keys emitted then).
+   * Builds one Cache-tab row. With a `dataNode` it gets select/show
+   * switches driven by `cacheOverlay`; otherwise a plain label, registered
+   * with only `remove()` meaningful (no overlay ever drives it).
    *
    * @param {import('../model/cacheElement.js').CacheElement} cacheElement
    * @returns {Element} The row, not yet attached to the DOM.
@@ -1197,22 +1015,7 @@ export function createControllerPanel(options = {}) {
     const label = getCacheElementLabel(cacheElement);
 
     if (cacheElement.dataNode) {
-      const { activation, visibility, applyVisible } = buildRowControls(cacheElement, {
-        overlay: cacheOverlay,
-        label,
-        initialSelected: cacheOverlay?.isThemeElementSelected(cacheElement) ?? false,
-        initialVisible: cacheOverlay?.isThemeElementVisible(cacheElement) ?? true,
-      });
-
-      cacheElement.cacheRow = {
-        setActivated: (checked) => {
-          activation.setChecked(checked);
-          if (checked) scrollRowIntoView(item);
-        },
-        setVisible: applyVisible,
-        remove: () => item.remove(),
-      };
-
+      const { activation, visibility } = buildElementRow(cacheElement, item, { view: 'cache', engine: cacheOverlay, label });
       header.append(activation.wrapper, visibility.wrapper);
     } else {
       const noElementLabel = document.createElement('div');
@@ -1220,8 +1023,7 @@ export function createControllerPanel(options = {}) {
       noElementLabel.textContent = label;
       noElementLabel.title = strings.noElementForCacheEntry;
       header.append(noElementLabel);
-      // No overlay drives this row; registered so it can be removed.
-      cacheElement.cacheRow = { setActivated() {}, setVisible() {}, remove: () => item.remove() };
+      cacheElement.rows.set('cache', { setActivated() {}, setVisible() {}, remove: () => item.remove() });
     }
 
     item.appendChild(header);
@@ -1229,42 +1031,9 @@ export function createControllerPanel(options = {}) {
   }
 
   /**
-   * Builds the "All Elements" on/off switch for the Cache tab — same
-   * pure-batch-action pattern as `generateAllElementsRow`, reusing its
-   * classes verbatim. Only affects cache elements with a resolved
-   * `dataNode`, since the rest have no overlay to show/hide.
-   *
-   * @returns {Element} The row, not yet attached to the DOM.
-   */
-  function generateCacheAllElementsRow() {
-    const allItem = document.createElement('div');
-    allItem.classList.add(CLASS_NAMES.listElementItemSelectAll);
-
-    const allSwitch = createOnOffSwitch({
-      label: strings.allElements,
-      checked: true,
-      wrapperClasses: [CLASS_NAMES.listItemActivation],
-      iconOn: CLASS_NAMES.iconToggleOn,
-      iconOff: CLASS_NAMES.iconToggleOff,
-    });
-
-    allSwitch.wrapper.addEventListener('click', () => {
-      const next = !allSwitch.input.checked;
-      allSwitch.setChecked(next);
-      cacheElements
-        .filter((cacheElement) => cacheElement.dataNode)
-        .forEach((cacheElement) => cacheOverlay?.setThemeElementVisible(cacheElement, next));
-    });
-
-    allItem.appendChild(allSwitch.wrapper);
-    return allItem;
-  }
-
-  /**
-   * Builds the "Cache" tab: the shared "All Elements" switch, then one
-   * `generateCacheItem` row per cache-debug block found on the page, in
-   * document order. Only ever built when `cacheElements` is non-empty
-   * (see `generateTabsNavigation`).
+   * Builds the "Cache" tab: an "All Elements" switch (affecting entries
+   * with a `dataNode` — the rest have no overlay), then one row per cache
+   * block, in document order.
    *
    * @returns {Element} The Cache tab panel, not yet attached to the DOM.
    */
@@ -1273,7 +1042,10 @@ export function createControllerPanel(options = {}) {
     layer.id = IDS.controllerElementCache;
     layer.classList.add(CLASS_NAMES.cacheElement, CLASS_NAMES.navTarget);
 
-    const allElementsRow = generateCacheAllElementsRow();
+    const allElementsRow = generateAllElementsRow(
+      () => cacheElements.filter((cacheElement) => cacheElement.dataNode),
+      cacheOverlay,
+    );
 
     const content = document.createElement('div');
     content.classList.add(CLASS_NAMES.cacheElementContent);
@@ -1312,58 +1084,68 @@ export function createControllerPanel(options = {}) {
 
   /**
    * Builds the "Selected Element" panel: basic info, theme suggestions,
-   * template file path, and cache details — empty containers populated
-   * later by `updateSelectedElement`. The last three are mutually
-   * exclusive: a `ThemeElement` fills suggestions/file path, a
-   * `CacheElement` fills cache details, never both.
+   * template file path, and cache details — empty containers filled by
+   * `updateSelectedElement`. A `ThemeElement` fills suggestions/file path,
+   * a `CacheElement` fills cache details, never both.
    *
    * @returns {Element} The panel, not yet attached to the DOM.
    */
   function generateSelectedElementLayer() {
     const layer = document.createElement('div');
-    const title = document.createElement('h3');
     layer.id = IDS.controllerElementSelected;
     layer.classList.add(CLASS_NAMES.selectedElement, CLASS_NAMES.navTarget);
 
-    const infoWrapper = document.createElement('div');
-    const info = document.createElement('div');
-    const infoTitle = document.createElement('h4');
-    infoWrapper.classList.add(CLASS_NAMES.selectedElementInfoWrapper);
-    info.id = IDS.controllerElementInfo;
-    info.classList.add(CLASS_NAMES.selectedElementInfo);
-    infoTitle.textContent = strings.basicInfo;
-    infoWrapper.append(infoTitle, info);
-
-    const suggestionsWrapper = document.createElement('div');
-    const suggestions = document.createElement('div');
-    const suggestionsTitle = document.createElement('h4');
-    suggestionsWrapper.classList.add(CLASS_NAMES.selectedElementSuggestionsWrapper);
-    suggestions.id = IDS.controllerElementSuggestions;
-    suggestions.classList.add(CLASS_NAMES.selectedElementSuggestions);
-    suggestionsTitle.textContent = strings.themeSuggestions;
-    suggestionsWrapper.append(suggestionsTitle, suggestions);
-
-    const filePathWrapper = document.createElement('div');
-    const filePath = document.createElement('div');
-    const filePathTitle = document.createElement('h4');
-    filePathWrapper.classList.add(CLASS_NAMES.selectedElementTemplateFilePathWrapper);
-    filePath.classList.add(CLASS_NAMES.selectedElementTemplateFilePath);
-    filePath.id = IDS.controllerElementTemplateFilePath;
-    filePathTitle.textContent = strings.templateFilePath;
-    filePathWrapper.append(filePathTitle, filePath);
-
-    // No static section title here, unlike its siblings above — each
-    // field (Cache Tags, Cache Contexts, ...) gets its own `<h4>` heading
-    // instead, built dynamically by `appendCacheDetail`.
-    const cacheDetailsWrapper = document.createElement('div');
-    const cacheDetails = document.createElement('div');
-    cacheDetailsWrapper.classList.add(CLASS_NAMES.selectedElementCacheDetailsWrapper);
-    cacheDetails.id = IDS.controllerElementCacheDetails;
-    cacheDetails.classList.add(CLASS_NAMES.selectedElementCacheDetails);
-    cacheDetailsWrapper.appendChild(cacheDetails);
-
-    layer.append(infoWrapper, suggestionsWrapper, filePathWrapper, cacheDetailsWrapper);
+    layer.append(
+      generateSelectedSection(CLASS_NAMES.selectedElementInfoWrapper, CLASS_NAMES.selectedElementInfo, IDS.controllerElementInfo, strings.basicInfo),
+      generateSelectedSection(CLASS_NAMES.selectedElementSuggestionsWrapper, CLASS_NAMES.selectedElementSuggestions, IDS.controllerElementSuggestions, strings.themeSuggestions),
+      generateSelectedSection(CLASS_NAMES.selectedElementTemplateFilePathWrapper, CLASS_NAMES.selectedElementTemplateFilePath, IDS.controllerElementTemplateFilePath, strings.templateFilePath),
+      // Untitled: each cache field gets its own heading (`appendCacheDetail`).
+      generateSelectedSection(CLASS_NAMES.selectedElementCacheDetailsWrapper, CLASS_NAMES.selectedElementCacheDetails, IDS.controllerElementCacheDetails, null),
+    );
     return layer;
+  }
+
+  /**
+   * Builds one Selected-panel section: an optional `<h4>` title above an
+   * empty content container.
+   *
+   * @param {string} wrapperClass
+   * @param {string} contentClass
+   * @param {string} contentId
+   * @param {string|null} title
+   * @returns {Element}
+   */
+  function generateSelectedSection(wrapperClass, contentClass, contentId, title) {
+    const wrapper = document.createElement('div');
+    wrapper.classList.add(wrapperClass);
+    if (title) {
+      const heading = document.createElement('h4');
+      heading.textContent = title;
+      wrapper.appendChild(heading);
+    }
+    const content = document.createElement('div');
+    content.id = contentId;
+    content.classList.add(contentClass);
+    wrapper.appendChild(content);
+    return wrapper;
+  }
+
+  /**
+   * Builds the panel content below the activation form: Active Element,
+   * the tab bar, and the tab panels (Cache only when there are cache
+   * elements).
+   *
+   * @returns {Element[]}
+   */
+  function generateTabbedContent() {
+    const parts = [
+      generateActiveElementLayer(),
+      generateTabsNavigation(),
+      generateSelectedElementLayer(),
+      generateItemsTab(),
+    ];
+    if (cacheElements.length > 0) parts.push(generateCacheTab());
+    return parts;
   }
 
   /**
@@ -1417,20 +1199,9 @@ export function createControllerPanel(options = {}) {
     form.classList.add(CLASS_NAMES.form);
     form.appendChild(wrapper);
 
-    if (themeElements.length > 0) {
-      content.append(
-        generateActiveElementLayer(),
-        generateTabsNavigation(),
-        generateSelectedElementLayer(),
-        generateItemsTab(),
-      );
-      // Gated on `themeElements`, not `cacheElements`, alongside the rest
-      // of the tab UI above — a page with render-cache debugging on but
-      // Twig debugging off still falls into the plain empty-state message.
-      if (cacheElements.length > 0) content.appendChild(generateCacheTab());
-    } else {
-      content.append(generateEmptyStateLayer());
-    }
+    // Gated on `themeElements` only: render-cache debugging on with Twig
+    // debugging off still shows the empty-state message.
+    content.append(...(themeElements.length > 0 ? generateTabbedContent() : [generateEmptyStateLayer()]));
     layer.append(form, content);
 
     const host = document.createElement('div');
@@ -1450,16 +1221,14 @@ export function createControllerPanel(options = {}) {
   // ---- Activation / sizing ------------------------------------------------
 
   /**
-   * Activates or deactivates the whole debugger: toggles the
-   * activated/deactivated classes on `document.body` (which the CSS uses
-   * to hide/collapse the overlay and panel), persists the choice, and
-   * repositions the panel to match.
+   * Activates or deactivates the whole debugger: toggles the deactivated
+   * class on `document.body` (which the CSS uses to hide the overlays),
+   * persists the choice, and repositions the panel to match.
    *
    * @param {boolean} [activated] New activation state.
    * @returns {void}
    */
   function toggleDebuggerActivated(activated = true) {
-    document.body.classList.toggle(CLASS_NAMES.controllerActivated, activated);
     document.body.classList.toggle(CLASS_NAMES.controllerDeactivated, !activated);
     storage.set(STORAGE_KEYS.debuggerActivated, String(activated));
 
@@ -1615,11 +1384,7 @@ export function createControllerPanel(options = {}) {
     let objectTypeText = '';
     if (themeElement.objectType) {
       const wrapper = document.createElement('div');
-      wrapper.classList.add(
-        CLASS_NAMES.elementInfoTextContent,
-        CLASS_NAMES.elementInfoObjectType,
-        `${CLASS_NAMES.elementInfoObjectType}--${themeElement.objectType}`,
-      );
+      wrapper.classList.add(CLASS_NAMES.elementInfoTextContent, CLASS_NAMES.objectTypeTyped(themeElement.objectType));
       // Color class stays keyed on the raw `objectType` (cache-hit/miss);
       // the displayed text uses the same coherent label as the Cache tab.
       objectTypeText = isCacheElement(themeElement) ? getCacheElementLabel(themeElement) : themeElement.objectType;
@@ -1629,28 +1394,48 @@ export function createControllerPanel(options = {}) {
 
     if (themeElement.propertyHook && objectTypeText !== themeElement.propertyHook) {
       const wrapper = document.createElement('div');
-      wrapper.classList.add(CLASS_NAMES.elementInfoTextContent, CLASS_NAMES.elementInfoPropertyHook);
+      wrapper.classList.add(CLASS_NAMES.elementInfoTextContent);
       wrapper.textContent = themeElement.propertyHook;
       targetLayer.append(wrapper);
     }
   }
 
   /**
-   * Renders the selected element's theme suggestions (one copyable row
-   * per suggestion, marked activated/not). Hides the whole section
-   * (title included) when nothing, or a `CacheElement`, is selected.
+   * Empties a Selected-panel section and shows or hides it (title included).
+   *
+   * @param {string} wrapperClass
+   * @param {string} contentId
+   * @param {boolean} show
+   * @returns {Element|null} The emptied content container if shown, else `null`.
+   */
+  function resetSelectedSection(wrapperClass, contentId, show) {
+    const content = panelRoot.querySelector(`#${contentId}`);
+    if (!content) return null;
+    content.innerHTML = '';
+    const wrapper = panelRoot.querySelector(`.${wrapperClass}`);
+    if (wrapper) wrapper.hidden = !show;
+    return show ? content : null;
+  }
+
+  /**
+   * The selected element if it's a `ThemeElement`, else `null`.
+   *
+   * @returns {import('../model/themeElement.js').ThemeElement|null}
+   */
+  function getSelectedThemeOnly() {
+    return isCacheElement(defaultThemeElement) ? null : defaultThemeElement;
+  }
+
+  /**
+   * Renders the selected theme element's suggestions (one copyable row
+   * each, marked active or not). Hidden unless a `ThemeElement` is selected.
    *
    * @returns {void}
    */
   function setSelectedElementSuggestions() {
-    const themeElement = isCacheElement(defaultThemeElement) ? null : defaultThemeElement;
-    const wrapper = panelRoot.querySelector(`.${CLASS_NAMES.selectedElementSuggestionsWrapper}`);
-    const layer = panelRoot.querySelector(`#${IDS.controllerElementSuggestions}`);
+    const themeElement = getSelectedThemeOnly();
+    const layer = resetSelectedSection(CLASS_NAMES.selectedElementSuggestionsWrapper, IDS.controllerElementSuggestions, themeElement !== null);
     if (!layer) return;
-    layer.innerHTML = '';
-
-    if (wrapper) wrapper.hidden = themeElement === null;
-    if (themeElement === null) return;
 
     (themeElement.suggestions || []).forEach((item) => {
       const row = generateContentCopyData(
@@ -1663,23 +1448,16 @@ export function createControllerPanel(options = {}) {
   }
 
   /**
-   * Renders the selected element's template file path as a copyable row
-   * (or the empty-state tag if a real `ThemeElement` is selected but
-   * happens to have none). Same self-hiding behavior as
-   * `setSelectedElementSuggestions` when nothing, or a `CacheElement`, is
-   * selected instead.
+   * Renders the selected theme element's template file path as a copyable
+   * row (or the empty tag if it has none). Hidden unless a `ThemeElement`
+   * is selected.
    *
    * @returns {void}
    */
   function setSelectedElementTemplateFilePath() {
-    const themeElement = isCacheElement(defaultThemeElement) ? null : defaultThemeElement;
-    const wrapper = panelRoot.querySelector(`.${CLASS_NAMES.selectedElementTemplateFilePathWrapper}`);
-    const target = panelRoot.querySelector(`#${IDS.controllerElementTemplateFilePath}`);
+    const themeElement = getSelectedThemeOnly();
+    const target = resetSelectedSection(CLASS_NAMES.selectedElementTemplateFilePathWrapper, IDS.controllerElementTemplateFilePath, themeElement !== null);
     if (!target) return;
-    target.innerHTML = '';
-
-    if (wrapper) wrapper.hidden = themeElement === null;
-    if (themeElement === null) return;
 
     if (!themeElement.filePath) {
       target.append(generateEmptyTag('selected'));
@@ -1691,23 +1469,17 @@ export function createControllerPanel(options = {}) {
   }
 
   /**
-   * Renders the selected cache element's metadata (tags/contexts/keys/
-   * max-age/pre-bubbling variants/rendering time). Hides the whole
-   * section when nothing, or a `ThemeElement`, is selected instead.
+   * Renders the selected cache element's metadata. Hidden unless a
+   * `CacheElement` is selected.
    *
    * @returns {void}
    */
   function setSelectedElementCacheDetails() {
     const cacheElement = isCacheElement(defaultThemeElement) ? defaultThemeElement : null;
-    const wrapper = panelRoot.querySelector(`.${CLASS_NAMES.selectedElementCacheDetailsWrapper}`);
-    const layer = panelRoot.querySelector(`#${IDS.controllerElementCacheDetails}`);
+    const layer = resetSelectedSection(CLASS_NAMES.selectedElementCacheDetailsWrapper, IDS.controllerElementCacheDetails, cacheElement !== null);
     if (!layer) return;
-    layer.innerHTML = '';
 
-    if (wrapper) wrapper.hidden = cacheElement === null;
-    if (cacheElement === null) return;
-
-    appendCacheDetail(layer, strings.cacheHit, cacheElement.cacheHit === null ? null : [cacheElement.cacheHit ? 'Yes' : 'No']);
+    appendCacheDetail(layer, strings.cacheHit, cacheElement.cacheHit === null ? null : [cacheElement.cacheHit ? strings.yes : strings.no]);
     appendCacheDetail(layer, strings.cacheTags, cacheElement.tags);
     appendCacheDetail(layer, strings.cacheContexts, cacheElement.contexts);
     appendCacheDetail(layer, strings.cacheKeys, cacheElement.keys);
@@ -1834,11 +1606,10 @@ export function createControllerPanel(options = {}) {
    * be in the shared `themeElements` array — `overlayLayer.js`'s own
    * `addThemeElement` owns pushing it, and must run first.
    *
-   * If the panel is showing the empty-state placeholder, tears it down
-   * and builds the full tab UI fresh (without re-running
-   * `generateSliderButton`/`calculateInitialControllerWidth`, which
-   * already ran once). Otherwise appends one Listed row and schedules a
-   * Branched/Grouped rebuild.
+   * If the panel is showing the empty-state placeholder, replaces it with
+   * the full tab UI (`generateTabbedContent`, which also builds the Cache
+   * tab from any cache elements found meanwhile). Otherwise appends one
+   * Listed row and marks Branched/Grouped stale.
    *
    * @param {import('../model/themeElement.js').ThemeElement} themeElement
    *   The newly-discovered theme element (already in `themeElements`).
@@ -1849,12 +1620,7 @@ export function createControllerPanel(options = {}) {
     if (emptyStateEl) {
       const content = panelRoot.querySelector(`.${CLASS_NAMES.content}`);
       emptyStateEl.remove();
-      content.append(
-        generateActiveElementLayer(),
-        generateTabsNavigation(),
-        generateSelectedElementLayer(),
-        generateItemsTab(),
-      );
+      content.append(...generateTabbedContent());
       updateActiveElement();
       updateSelectedElement();
       switchToTab(IDS.controllerElementSelected);
@@ -1862,20 +1628,17 @@ export function createControllerPanel(options = {}) {
     }
 
     const listContent = panelRoot.querySelector(`#${IDS.controllerElementList} .${CLASS_NAMES.listElementContent}`);
-    listContent?.appendChild(generateListItem(themeElement));
-
-    // Listed row added incrementally above; Branched/Grouped rebuild
-    // wholesale instead (see `scheduleBranchedRefresh`).
-    scheduleBranchedRefresh();
-    scheduleGroupedRefresh();
+    listContent?.appendChild(generateItemRow(themeElement, 'listed'));
+    branchedView.invalidate();
+    groupedView.invalidate();
   }
 
   /**
    * Reverses `addThemeElement`'s incremental path — call BEFORE
    * `overlayLayer.js`'s own `removeThemeElement` for the same element,
-   * while `listRow`/`treeRow`/`groupedRow`/`instanceLayer` are still
-   * intact. Resets Active/Selected panels if pointing at `themeElement`,
-   * removes its Listed row, and schedules a Branched/Grouped refresh.
+   * while its `rows`/`instanceLayer` are still intact. Resets
+   * Active/Selected panels if pointing at `themeElement`, removes its
+   * Listed row, and marks Branched/Grouped stale.
    *
    * @param {import('../model/themeElement.js').ThemeElement} themeElement
    *   The theme element to stop tracking.
@@ -1885,41 +1648,31 @@ export function createControllerPanel(options = {}) {
     if (activeThemeElement === themeElement) resetActiveThemeElement();
     if (defaultThemeElement === themeElement) resetDefaultThemeElement();
 
-    themeElement.listRow?.remove();
+    themeElement.rows.get('listed')?.remove();
     collapsedById.delete(themeElement.id);
-    scheduleBranchedRefresh();
-    scheduleGroupedRefresh();
+    branchedView.invalidate();
+    groupedView.invalidate();
   }
 
   /**
-   * Incorporates a cache element discovered after construction. `index.js`
-   * pushes it to the shared `cacheElements` array before calling this. If
-   * the Cache tab wasn't built yet (only built at construction when
-   * `cacheElements` was already non-empty), adds its nav button and
-   * builds the tab fresh instead of just appending a row.
+   * Incorporates a cache element discovered after construction (`index.js`
+   * has already pushed it to `cacheElements`). Appends a row if the Cache
+   * tab exists, otherwise adds the tab. While the empty-state placeholder
+   * shows, does nothing: `addThemeElement` builds the tab later.
    *
    * @param {import('../model/cacheElement.js').CacheElement} cacheElement
    * @returns {void}
    */
   function addCacheElement(cacheElement) {
+    if (panelRoot.querySelector(`.${CLASS_NAMES.emptyState}`)) return;
+
     const existingContent = panelRoot.querySelector(`#${IDS.controllerElementCache} .${CLASS_NAMES.cacheElementContent}`);
     if (existingContent) {
       existingContent.appendChild(generateCacheItem(cacheElement));
       return;
     }
 
-    const tabsRow = panelRoot.querySelector(`.${CLASS_NAMES.tabsNavigationTabs}`);
-    if (tabsRow) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.id = IDS.controllerButtonCache;
-      button.setAttribute('data-target-tab', IDS.controllerElementCache);
-      button.setAttribute('aria-label', strings.tabCache);
-      button.classList.add(CLASS_NAMES.tabsNavigationTab);
-      button.textContent = strings.tabCache;
-      button.addEventListener('click', () => switchToTab(IDS.controllerElementCache));
-      tabsRow.appendChild(button);
-    }
+    panelRoot.querySelector(`.${CLASS_NAMES.tabsNavigationTabs}`)?.appendChild(createCacheTabButton());
     panelRoot.querySelector(`.${CLASS_NAMES.content}`)?.appendChild(generateCacheTab());
   }
 
@@ -1932,7 +1685,9 @@ export function createControllerPanel(options = {}) {
    * @returns {void}
    */
   function removeCacheElement(cacheElement) {
-    cacheElement.cacheRow?.remove();
+    if (activeThemeElement === cacheElement) resetActiveThemeElement();
+    if (defaultThemeElement === cacheElement) resetDefaultThemeElement();
+    cacheElement.rows.get('cache')?.remove();
   }
 
   /**
@@ -1965,7 +1720,7 @@ export function createControllerPanel(options = {}) {
     if (handleSliderMouseMove) document.removeEventListener('mousemove', handleSliderMouseMove);
     if (handleSliderMouseUp) document.removeEventListener('mouseup', handleSliderMouseUp);
     bodyOffsetObserver?.disconnect();
-    document.body.classList.remove(CLASS_NAMES.controllerActivated, CLASS_NAMES.controllerDeactivated);
+    document.body.classList.remove(CLASS_NAMES.controllerDeactivated);
     panelHost?.remove();
   }
 
@@ -1988,7 +1743,6 @@ export function createControllerPanel(options = {}) {
     resetActiveThemeElement,
     setDefaultThemeElement,
     resetDefaultThemeElement,
-    getSelectedThemeElement,
     addThemeElement,
     removeThemeElement,
     addCacheElement,

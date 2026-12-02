@@ -128,14 +128,3 @@ export function parseThemeDebugElements(root = document.body) {
   return themeElements;
 }
 
-/**
- * Unique, sorted list of theme hooks found on the page.
- *
- * @param {import('../model/themeElement.js').ThemeElement[]} themeElements
- *   Typically the array returned by {@link parseThemeDebugElements}.
- * @returns {string[]} Alphabetically sorted list of distinct
- *   `propertyHook` values (e.g. `['block__system_branding_block', 'node__article']`).
- */
-export function getUniquePropertyHooks(themeElements) {
-  return [...new Set(themeElements.map((el) => el.propertyHook))].sort();
-}

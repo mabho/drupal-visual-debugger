@@ -50,15 +50,18 @@ export function createOverlayEngine({ themeElements, onDomChanged }) {
    */
   const stickyGroupsByAncestor = new Map();
 
+  /** @type {Map<Element, import('../model/themeElement.js').ThemeElement>} */
+  const elementsByDataNode = new Map();
+
   themeElements.forEach((themeElement) => {
     const instanceLayer = buildInstanceLayer(themeElement);
     themeElement.instanceLayer = instanceLayer;
+    elementsByDataNode.set(themeElement.dataNode, themeElement);
     baseLayer.appendChild(instanceLayer);
   });
 
   const {
     resizeObserver,
-    mutationObserver,
     disconnect: disconnectPositionObservers,
   } = observePositionChanges(themeElements, onDomChanged);
 
@@ -133,12 +136,11 @@ export function createOverlayEngine({ themeElements, onDomChanged }) {
 
   /**
    * Single source of truth for "checked" state: updates the overlay layer's
-   * own checkbox/classes, syncs the List tab row if one has registered
-   * itself (see controllerPanel.js), enforces single-selection, and
-   * notifies the controller panel. Called directly by both the overlay's
-   * own click handler and the List tab — deliberately not implemented via
-   * DOM click()-forwarding between the two, which would bounce a synthetic
-   * click back and forth between the overlay and the list row.
+   * own checkbox/classes, syncs every panel row registered in
+   * `themeElement.rows`, enforces single-selection, and notifies the
+   * panel. Called directly by both the overlay's click handler and the
+   * panel's rows — not via click()-forwarding, which would bounce a
+   * synthetic click back and forth between the overlay and a row.
    *
    * @param {import('../model/themeElement.js').ThemeElement} themeElement
    *   The theme element being selected or deselected.
@@ -161,12 +163,7 @@ export function createOverlayEngine({ themeElements, onDomChanged }) {
     if (checked) checkbox.focus();
     else checkbox.blur();
 
-    // Every sub-view/tab that can have a live row for this element at
-    // once needs notifying, or an unregistered one silently goes stale.
-    themeElement.listRow?.setActivated(checked);
-    themeElement.treeRow?.setActivated(checked);
-    themeElement.groupedRow?.setActivated(checked);
-    themeElement.cacheRow?.setActivated(checked);
+    themeElement.rows.forEach((row) => row.setActivated(checked));
 
     if (checked) controllerHooks?.setDefaultThemeElement(themeElement);
     else controllerHooks?.resetDefaultThemeElement();
@@ -176,7 +173,7 @@ export function createOverlayEngine({ themeElements, onDomChanged }) {
    * Flips a theme element's selected state — selects it if it wasn't
    * selected, deselects it if it was. Exposed to the panel as
    * `toggleThemeElementSelection`, used by both the overlay's own click
-   * handler and the List tab's row click.
+   * handler and the panel's rows.
    *
    * @param {import('../model/themeElement.js').ThemeElement} themeElement
    *   The theme element whose selection should be toggled.
@@ -198,13 +195,7 @@ export function createOverlayEngine({ themeElements, onDomChanged }) {
   function setVisible(themeElement, visible) {
     if (!visible && isChecked(themeElement)) setChecked(themeElement, false);
     themeElement.instanceLayer.setAttribute(LAYER_ATTRIBUTES.visible, String(visible));
-    // See the equivalent comment in `setChecked` — `listRow`, `treeRow`,
-    // `groupedRow`, and `cacheRow` all need notifying, since any of them
-    // may currently have a live row for this element.
-    themeElement.listRow?.setVisible(visible);
-    themeElement.treeRow?.setVisible(visible);
-    themeElement.groupedRow?.setVisible(visible);
-    themeElement.cacheRow?.setVisible(visible);
+    themeElement.rows.forEach((row) => row.setVisible(visible));
   }
 
   /**
@@ -231,7 +222,7 @@ export function createOverlayEngine({ themeElements, onDomChanged }) {
    * @returns {void}
    */
   function hoverThemeElement(themeElement) {
-    themeElement.instanceLayer.classList.add(CLASS_NAMES.instanceLayerHover, CLASS_NAMES.objectTypeHover);
+    themeElement.instanceLayer.classList.add(CLASS_NAMES.instanceLayerHover);
     controllerHooks?.setActiveThemeElement(themeElement);
   }
 
@@ -244,7 +235,7 @@ export function createOverlayEngine({ themeElements, onDomChanged }) {
    * @returns {void}
    */
   function unhoverThemeElement(themeElement) {
-    themeElement.instanceLayer.classList.remove(CLASS_NAMES.instanceLayerHover, CLASS_NAMES.objectTypeHover);
+    themeElement.instanceLayer.classList.remove(CLASS_NAMES.instanceLayerHover);
     controllerHooks?.resetActiveThemeElement();
   }
 
@@ -263,6 +254,7 @@ export function createOverlayEngine({ themeElements, onDomChanged }) {
     if (themeElement.instanceLayer) return;
     const instanceLayer = buildInstanceLayer(themeElement);
     themeElement.instanceLayer = instanceLayer;
+    elementsByDataNode.set(themeElement.dataNode, themeElement);
     baseLayer.appendChild(instanceLayer);
     themeElements.push(themeElement);
     resizeObserver.observe(themeElement.dataNode);
@@ -272,14 +264,13 @@ export function createOverlayEngine({ themeElements, onDomChanged }) {
    * Reverses `addThemeElement` — also used when a construction-time
    * element's `dataNode` is later detected as detached (see
    * `reconcileDynamicContent`). Deselects if checked, stops size
-   * tracking, removes the overlay, strips the `data-vd-id` the parser
-   * stamped (so a detached-and-reinserted node is picked up fresh rather
-   * than skipped by the parser's dedup guard), and drops it from
-   * `themeElements`. No-op if already removed.
+   * tracking, removes the overlay, strips the attributes this library
+   * stamped on the page node (so a detached-and-reinserted node is picked
+   * up fresh rather than skipped by the parser's dedup guard), and drops
+   * it from `themeElements`. No-op if already removed.
    *
    * Callers must call `controllerPanel`'s equivalent `removeThemeElement`
-   * FIRST, while `listRow`/`treeRow`/`groupedRow`/`cacheRow`/`instanceLayer`
-   * are still intact — this function nulls all five.
+   * FIRST, while `rows`/`instanceLayer` are still intact — this clears both.
    *
    * @param {import('../model/themeElement.js').ThemeElement} themeElement
    *   The theme element to stop tracking.
@@ -290,21 +281,27 @@ export function createOverlayEngine({ themeElements, onDomChanged }) {
     if (isChecked(themeElement)) setChecked(themeElement, false);
     detachFromStickyGroup(themeElement);
     resizeObserver.unobserve(themeElement.dataNode);
+    elementsByDataNode.delete(themeElement.dataNode);
     themeElement.instanceLayer.remove();
-    // Strips both dedup markers unconditionally (a harmless no-op for
-    // whichever doesn't apply) rather than branching on which kind of
-    // element this is — this engine drives both ThemeElements (`layerId`)
-    // and CacheElements (`cacheLayerId`) generically.
-    themeElement.dataNode?.removeAttribute(LAYER_ATTRIBUTES.layerId);
-    themeElement.dataNode?.removeAttribute(LAYER_ATTRIBUTES.cacheLayerId);
-    themeElement.dataNode?.removeAttribute(LAYER_ATTRIBUTES.positionStrategy);
+    clearPageNodeMarkers(themeElement.dataNode);
     const index = themeElements.indexOf(themeElement);
     if (index !== -1) themeElements.splice(index, 1);
     themeElement.instanceLayer = null;
-    themeElement.listRow = null;
-    themeElement.treeRow = null;
-    themeElement.groupedRow = null;
-    themeElement.cacheRow = null;
+    themeElement.rows.clear();
+  }
+
+  /**
+   * Strips the attributes this library stamps on a tracked page node. Both
+   * dedup markers go unconditionally, since this engine drives
+   * ThemeElements (`layerId`) and CacheElements (`cacheLayerId`) alike.
+   *
+   * @param {Element|null} dataNode
+   * @returns {void}
+   */
+  function clearPageNodeMarkers(dataNode) {
+    dataNode?.removeAttribute(LAYER_ATTRIBUTES.layerId);
+    dataNode?.removeAttribute(LAYER_ATTRIBUTES.cacheLayerId);
+    dataNode?.removeAttribute(LAYER_ATTRIBUTES.positionStrategy);
   }
 
   /**
@@ -691,10 +688,9 @@ export function createOverlayEngine({ themeElements, onDomChanged }) {
    * @param {() => void} [onDomChanged] Forwarded from `createOverlayEngine`.
    * @returns {{
    *   resizeObserver: ResizeObserver,
-   *   mutationObserver: MutationObserver,
    *   disconnect: () => void,
-   * }} `disconnect` also covers the `transitionend`/`load` listeners and
-   *   any pending scheduled resync/notify.
+   * }} `disconnect` stops both observers, the `transitionend`/`load`
+   *   listeners, and any pending scheduled resync/notify.
    */
   function observePositionChanges(elements, onDomChanged) {
     let destroyed = false;
@@ -745,7 +741,7 @@ export function createOverlayEngine({ themeElements, onDomChanged }) {
 
     const resizeObserver = new ResizeObserver((entries) => {
       entries.forEach((entry) => {
-        const themeElement = elements.find((el) => el.dataNode === entry.target);
+        const themeElement = elementsByDataNode.get(entry.target);
         if (themeElement) positionLayer(themeElement.instanceLayer, themeElement.dataNode);
       });
     });
@@ -791,9 +787,10 @@ export function createOverlayEngine({ themeElements, onDomChanged }) {
 
     return {
       resizeObserver,
-      mutationObserver,
       disconnect() {
         destroyed = true;
+        resizeObserver.disconnect();
+        mutationObserver.disconnect();
         if (pendingSyncFrame !== null) {
           cancelAnimationFrame(pendingSyncFrame);
           pendingSyncFrame = null;
@@ -809,19 +806,14 @@ export function createOverlayEngine({ themeElements, onDomChanged }) {
   }
 
   /**
-   * Tears down everything this engine created: disconnects both observers
-   * and the `transitionend`/`load`/`fonts.ready` triggers
-   * (`disconnectPositionObservers`), removes `baseLayer` (taking every
-   * instance layer and its listeners with it), strips the parser's
-   * `data-vd-id` from each page element, tears down every sticky group,
-   * and clears the `instanceLayer`/row/`stickyGroup` references each
-   * `themeElement` carried.
+   * Tears down everything this engine created: observers and listeners,
+   * `baseLayer` (and every instance layer with it), sticky groups, the
+   * attributes stamped on page nodes, and each element's
+   * `instanceLayer`/`rows`/`stickyGroup` references.
    *
    * @returns {void}
    */
   function destroy() {
-    resizeObserver.disconnect();
-    mutationObserver.disconnect();
     disconnectPositionObservers();
     baseLayer.remove();
 
@@ -830,17 +822,17 @@ export function createOverlayEngine({ themeElements, onDomChanged }) {
       group.sentinel.remove();
     });
     stickyGroupsByAncestor.clear();
+    // Fixed-ancestor markers live on ancestors, not on tracked nodes.
+    document.querySelectorAll(`[${LAYER_ATTRIBUTES.fixedContainingBlock}]`)
+      .forEach((node) => node.removeAttribute(LAYER_ATTRIBUTES.fixedContainingBlock));
 
     themeElements.forEach((themeElement) => {
-      themeElement.dataNode?.removeAttribute(LAYER_ATTRIBUTES.layerId);
-      themeElement.dataNode?.removeAttribute(LAYER_ATTRIBUTES.cacheLayerId);
+      clearPageNodeMarkers(themeElement.dataNode);
       themeElement.instanceLayer = null;
-      themeElement.listRow = null;
-      themeElement.treeRow = null;
-      themeElement.groupedRow = null;
-      themeElement.cacheRow = null;
+      themeElement.rows.clear();
       themeElement.stickyGroup = null;
     });
+    elementsByDataNode.clear();
   }
 
   return {

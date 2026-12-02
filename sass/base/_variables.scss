@@ -448,15 +448,14 @@ $color--shadow: $color--gray;
 
   --#{$prefix}icon--font-size--x-small: calc(var(--#{$prefix}icon--font-size) * .75);
 
-  // Shared per-type on/off switch styling — the Items tab's
-  // Grouped sub-view uses these verbatim.
-  --#{$prefix}filters-element--filter-item--activation--align-items: center;
-  --#{$prefix}filters-element--filter-item--activation--column-gap: calc(var(--#{$prefix}controller--gutter) * .25);
-  --#{$prefix}filters-element--filter-item--activation--cursor: pointer;
-  --#{$prefix}filters-element--filter-item--activation--font-weight: var(--#{$prefix}font-weight--content);
-  --#{$prefix}filters-element--filter-item--activation--line-height: 1.5;
-  --#{$prefix}filters-element--filter-item--activation--justify-content: space-between;
-  --#{$prefix}filters-element--filter-item--activation--padding: calc(var(--#{$prefix}controller--gutter) * .125) 0;
+  // Grouped sub-view: a group's show/hide-all switch.
+  --#{$prefix}grouped-item--switch--align-items: center;
+  --#{$prefix}grouped-item--switch--column-gap: calc(var(--#{$prefix}controller--gutter) * .25);
+  --#{$prefix}grouped-item--switch--cursor: pointer;
+  --#{$prefix}grouped-item--switch--font-weight: var(--#{$prefix}font-weight--content);
+  --#{$prefix}grouped-item--switch--line-height: 1.5;
+  --#{$prefix}grouped-item--switch--justify-content: space-between;
+  --#{$prefix}grouped-item--switch--padding: calc(var(--#{$prefix}controller--gutter) * .125) 0;
 
   // Cache tab.
   --#{$prefix}cache-element--background-color: var(--#{$prefix}list-element--background-color);

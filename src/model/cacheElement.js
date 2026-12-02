@@ -20,9 +20,9 @@
  * @property {Comment|null} startComment The block's `START RENDERER`
  *   comment — identifies the block across rescans, element or not.
  * @property {Element|null} instanceLayer Populated later by the overlay engine.
- * @property {{setActivated: (checked: boolean) => void, setVisible: (visible: boolean) => void, remove: () => void}|null} cacheRow
- *   Set by the controller panel's Cache tab row builder — same contract
- *   as `ThemeElement`'s `listRow`/`treeRow`/`groupedRow`.
+ * @property {import('../render/overlayLayer.js').StickyGroup|null} stickyGroup
+ * @property {Map<string, import('./themeElement.js').ElementRow>} rows
+ *   Same as `ThemeElement.rows` (only the `'cache'` view applies).
  */
 
 /**
@@ -47,6 +47,7 @@ export function createEmptyCacheElement() {
     dataNode: null,
     startComment: null,
     instanceLayer: null,
-    cacheRow: null,
+    stickyGroup: null,
+    rows: new Map(),
   };
 }

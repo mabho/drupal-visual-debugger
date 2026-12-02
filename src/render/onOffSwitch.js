@@ -13,8 +13,7 @@ import { uniqueId } from '../uniqueId.js';
  *   `<label for="...">` is created and associated via a generated unique
  *   `id` (omitted entirely when there's no label, e.g. a bare eye toggle).
  * @param {boolean} [options.checked] Initial checked state.
- * @param {string[]} [options.wrapperClasses] Extra classes for the
- *   wrapper `<div>`, alongside the standard toggle-wrapper classes.
+ * @param {string[]} [options.wrapperClasses] Extra classes for the wrapper `<div>`.
  * @param {Record<string, string>} [options.wrapperAttributes] Extra
  *   `name: value` attributes for the wrapper `<div>` (e.g. `data-vd-visible`).
  * @param {boolean} [options.labelFirst] Label after the checkbox/icons
@@ -46,11 +45,7 @@ export function createOnOffSwitch({
   Object.entries(wrapperAttributes).forEach(([key, value]) => {
     wrapper.setAttribute(key, value);
   });
-  wrapper.classList.add(
-    ...wrapperClasses,
-    CLASS_NAMES.checkboxToggleWrapper,
-    checked ? CLASS_NAMES.inputWrapperActivated : CLASS_NAMES.inputWrapperDeactivated,
-  );
+  wrapper.classList.add(...wrapperClasses, CLASS_NAMES.checkboxToggleWrapper);
 
   const input = document.createElement('input');
   input.type = 'checkbox';
@@ -99,17 +94,14 @@ export function createOnOffSwitch({
   }
 
   /**
-   * Syncs the checkbox and wrapper classes to a new checked state. Does
-   * not dispatch a `change`/`click` event — this is a one-way visual sync,
-   * not a simulated user interaction.
+   * Syncs the checked state (the CSS shows the matching icon from it).
+   * Dispatches no event: a visual sync, not a simulated interaction.
    *
    * @param {boolean} value New checked state.
    * @returns {void}
    */
   function setChecked(value) {
     input.checked = value;
-    wrapper.classList.toggle(CLASS_NAMES.inputWrapperActivated, value);
-    wrapper.classList.toggle(CLASS_NAMES.inputWrapperDeactivated, !value);
   }
 
   return { wrapper, input, setChecked };

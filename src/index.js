@@ -1,4 +1,4 @@
-import { parseThemeDebugElements, getUniquePropertyHooks } from './parser/drupalThemeDebugParser.js';
+import { parseThemeDebugElements } from './parser/drupalThemeDebugParser.js';
 import { parseCacheDebugElements } from './parser/drupalCacheDebugParser.js';
 import { createOverlayEngine } from './render/overlayLayer.js';
 import { createControllerPanel } from './render/controllerPanel.js';
@@ -67,7 +67,7 @@ export function init(options = {}) {
    *
    * Add order (overlay, then panel) mirrors `init()`'s own construction.
    * Remove order is reversed (panel, then overlay): panel's removal needs
-   * `listRow`/`instanceLayer` still intact; overlay's removal nulls them.
+   * `rows`/`instanceLayer` still intact; overlay's removal clears them.
    *
    * Cache elements follow the same shape, except `cacheOverlay` only
    * tracks the dataNode-having subset, so this function owns the shared
@@ -151,7 +151,6 @@ export function init(options = {}) {
 
 export {
   parseThemeDebugElements,
-  getUniquePropertyHooks,
   parseCacheDebugElements,
   createOverlayEngine,
   createControllerPanel,

@@ -436,7 +436,7 @@
           column-gap: var(--#{variables.$prefix}branched-item--row--gap);
           display: flex;
 
-          // The Items rows' switch styling (see buildRowControls).
+          // The Items rows' switch styling (see buildElementRow).
           .list-item__activation {
             flex: 1;
           }
@@ -498,9 +498,7 @@
           column-gap: var(--#{variables.$prefix}branched-item--row--gap);
           display: flex;
 
-          // Reuses the shared per-type switch styling (see
-          // `.filters-item__activation` below).
-          .filters-item__activation {
+          .grouped-item__switch {
             flex: 1;
           }
         }
@@ -529,16 +527,15 @@
       }
     }
 
-    // Shared per-type on/off switch styling, reused by the Grouped
-    // sub-view's group switches (see `.grouped-item__header` above).
-    .filters-item__activation {
-      align-items: var(--#{variables.$prefix}filters-element--filter-item--activation--align-items);
-      column-gap: var(--#{variables.$prefix}filters-element--filter-item--activation--column-gap);
-      cursor: var(--#{variables.$prefix}filters-element--filter-item--activation--cursor);
+    // A group's show/hide-all switch (Grouped sub-view).
+    .grouped-item__switch {
+      align-items: var(--#{variables.$prefix}grouped-item--switch--align-items);
+      column-gap: var(--#{variables.$prefix}grouped-item--switch--column-gap);
+      cursor: var(--#{variables.$prefix}grouped-item--switch--cursor);
       display: flex;
-      font-weight: var(--#{variables.$prefix}filters-element--filter-item--activation--font-weight);
-      justify-content: var(--#{variables.$prefix}filters-element--filter-item--activation--justify-content);
-      padding: var(--#{variables.$prefix}filters-element--filter-item--activation--padding);
+      font-weight: var(--#{variables.$prefix}grouped-item--switch--font-weight);
+      justify-content: var(--#{variables.$prefix}grouped-item--switch--justify-content);
+      padding: var(--#{variables.$prefix}grouped-item--switch--padding);
       transition: background-color var(--#{variables.$prefix}transition-speed);
 
       &[data-vd-visible='false'] {
@@ -551,7 +548,7 @@
 
       label {
         flex-grow: 1;
-        line-height: var(--#{variables.$prefix}filters-element--filter-item--activation--line-height);
+        line-height: var(--#{variables.$prefix}grouped-item--switch--line-height);
         padding: var(--#{variables.$prefix}list-element--list-item--activation--padding);
         position: relative;
         transition: background-color var(--#{variables.$prefix}transition-speed);
@@ -582,7 +579,7 @@
           column-gap: var(--#{variables.$prefix}list-element--list-item--gap);
           display: flex;
 
-          // The Items rows' switch styling (see buildRowControls).
+          // The Items rows' switch styling (see buildElementRow).
           .list-item__activation {
             flex: 1;
           }

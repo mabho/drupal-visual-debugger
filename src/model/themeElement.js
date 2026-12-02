@@ -1,4 +1,13 @@
 /**
+ * A panel row the overlay engine keeps in sync without synthetic DOM events.
+ *
+ * @typedef {object} ElementRow
+ * @property {(checked: boolean) => void} setActivated
+ * @property {(visible: boolean) => void} setVisible
+ * @property {() => void} remove
+ */
+
+/**
  * @typedef {object} ThemeElement
  * @property {string|null} id            Unique id assigned once matched to a DOM node.
  * @property {string|null} propertyHook   Full theme hook, e.g. "node__article".
@@ -11,16 +20,10 @@
  *   Set by the overlay engine's `setupStickyTracking` if `dataNode` sits
  *   under a `position: sticky` ancestor — the shared group object (one
  *   per distinct ancestor) used to flip positioning strategy live.
- * @property {{setActivated: (checked: boolean) => void, setVisible: (visible: boolean) => void, remove: () => void}|null} listRow
- *   Set by `generateListItem` (Items tab, Listed sub-view) — lets
- *   `overlayLayer.js` sync this row's switches without synthetic DOM events.
- * @property {{setActivated: (checked: boolean) => void, setVisible: (visible: boolean) => void, remove: () => void}|null} treeRow
- *   Same contract as `listRow`, set by `generateTreeItem` (Branched
- *   sub-view) — a separate slot since both rows can exist at once and
- *   need independent updates (see `overlayLayer.js`'s `setChecked`/`setVisible`).
- * @property {{setActivated: (checked: boolean) => void, setVisible: (visible: boolean) => void, remove: () => void}|null} groupedRow
- *   Same contract, set by `generateGroupedItem` (Grouped sub-view) — a
- *   third independent slot.
+ * @property {Map<string, ElementRow>} rows The panel's rows for this
+ *   element, keyed by view (`'listed'`, `'branched'`, `'grouped'`,
+ *   `'cache'`). The overlay engine notifies every entry on selection and
+ *   visibility changes, so a view can't be forgotten.
  */
 
 /**
@@ -39,8 +42,6 @@ export function createEmptyThemeElement() {
     dataNode: null,
     instanceLayer: null,
     stickyGroup: null,
-    listRow: null,
-    treeRow: null,
-    groupedRow: null,
+    rows: new Map(),
   };
 }

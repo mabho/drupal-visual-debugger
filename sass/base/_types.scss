@@ -8,15 +8,6 @@
     line-height: var(--#{variables.$prefix}tag--line-height);
     padding: var(--#{variables.$prefix}tag--padding);
 
-    // Object type.
-    &--object-type {
-      @each $type, $color in variables.$object-type-colors {
-        &--#{$type} {
-          --#{variables.$prefix}color--object-type: #{$color};
-        }
-      }
-    }
-
     // When the tag is empty.
     &--empty {
       background-color: var(--#{variables.$prefix}tag--empty--background-color);
@@ -37,7 +28,7 @@
     }
 
     // Per-type color swatch.
-    &.filters-item__activation > .icon-square {
+    &.grouped-item__switch > .icon-square {
       color: rgba(var(--#{variables.$prefix}color--object-type), 1);
     }
 
