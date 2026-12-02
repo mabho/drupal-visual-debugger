@@ -22,6 +22,13 @@ export const defaultStrings = {
   toggleExpandCollapse: 'Expand/collapse',
   aggregateGroups: 'Aggregate',
   allElements: 'All Elements',
+  filterItemsLabel: 'Filter items by name',
+  filterItemsPlaceholder: 'Filter by name…',
+  clearFilter: 'Clear filter',
+  // `@count` / `@query` are replaced at runtime (Drupal.t() placeholder style).
+  itemsFoundOne: '1 item found',
+  itemsFound: '@count items found',
+  noItemsMatch: 'No items match "@query"',
   tabCache: 'Cache',
   cacheHit: 'Cache Hit',
   cacheMiss: 'Cache Miss',

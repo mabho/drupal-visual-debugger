@@ -405,6 +405,82 @@
       }
     }
 
+    // Items tab: filter box, above the sub-view switcher.
+    .items-filter {
+      margin-bottom: var(--#{variables.$prefix}items-filter--margin-bottom);
+
+      &__field {
+        align-items: center;
+        display: flex;
+        position: relative;
+      }
+
+      &__input {
+        font-family: var(--#{variables.$prefix}items-filter--input--font-family);
+        font-size: inherit;
+        min-width: 0;
+        padding: var(--#{variables.$prefix}items-filter--input--padding);
+
+        // Replaced by the keyboard-reachable `.items-filter__clear`.
+        &::-webkit-search-cancel-button {
+          -webkit-appearance: none;
+          appearance: none;
+        }
+      }
+
+      &__clear {
+        background: transparent;
+        border: 0;
+        color: var(--#{variables.$prefix}items-filter--clear--color);
+        cursor: pointer;
+        padding: 0;
+        position: absolute;
+        right: var(--#{variables.$prefix}items-filter--clear--right);
+
+        &:hover,
+        &:focus-visible {
+          color: var(--#{variables.$prefix}items-filter--clear--color--hover);
+        }
+
+        &[hidden] {
+          display: none;
+        }
+      }
+
+      &__status {
+        color: var(--#{variables.$prefix}items-filter--status--color);
+        font-size: var(--#{variables.$prefix}items-filter--status--font-size);
+        margin-top: var(--#{variables.$prefix}items-filter--status--margin-top);
+
+        &:empty {
+          display: none;
+        }
+      }
+    }
+
+    // Outranks the rows' and groups' own `display: flex`.
+    .list-item.filtered-out,
+    .branched-item.filtered-out,
+    .grouped-item.filtered-out {
+      display: none;
+    }
+
+    .branched-item--filter-context > .branched-item__row .list-item__activation label {
+      opacity: var(--#{variables.$prefix}branched-item--filter-context--opacity);
+    }
+
+    .visually-hidden {
+      border: 0;
+      clip: rect(0 0 0 0);
+      height: 1px;
+      margin: -1px;
+      overflow: hidden;
+      padding: 0;
+      position: absolute;
+      white-space: nowrap;
+      width: 1px;
+    }
+
     // Items tab: Listed/Branched/Grouped sub-view switcher.
     .items-subview-switcher {
       display: flex;

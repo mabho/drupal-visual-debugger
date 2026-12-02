@@ -3,6 +3,7 @@ import { webStorageAdapter } from '../storage/webStorageAdapter.js';
 import { defaultStrings } from '../i18n/defaultStrings.js';
 import { createOnOffSwitch } from './onOffSwitch.js';
 import { buildInfo, describeDevBuild } from '../buildInfo.js';
+import { uniqueId } from '../uniqueId.js';
 // Generated at build time (build.mjs's buildPanelStyles(), gitignored) —
 // the panel's compiled CSS plus base64-embedded icon font/Open Sans, for
 // the panel's Shadow DOM (separate from the overlay's dist/*.css copies).
@@ -70,6 +71,12 @@ export function createControllerPanel(options = {}) {
   let groupSectionsByType = new Map();
   let currentGroupTypes = null;
   let aggregateSwitchControl = null;
+  // The Items filter's text. Kept in this closure only, so it survives
+  // tab and sub-view switches (and tab rebuilds) but not a page reload.
+  let itemsFilterQuery = '';
+  // Branched rows are matched by walking the tree's DOM; this maps each
+  // `.branched-item` back to its theme element.
+  const themeElementByTreeItem = new WeakMap();
   const branchedView = createLazySubView(CLASS_NAMES.branchedElementContent, rebuildBranchedView);
   const groupedView = createLazySubView(CLASS_NAMES.groupedElementContent, rebuildGroupedView);
 
@@ -297,8 +304,9 @@ export function createControllerPanel(options = {}) {
   /**
    * Builds the "Items" tab (internal DOM vocabulary — `CLASS_NAMES.listElement`
    * etc. — stays as-is even though the rendered label is "Items"; see
-   * `tabItems`): the Listed/Branched/Grouped sub-view switcher, a shared
-   * "All Elements" switch above all three (`generateAllElementsRow`), the
+   * `tabItems`): the filter (`generateItemsFilter`), the
+   * Listed/Branched/Grouped sub-view switcher, a shared "All Elements"
+   * switch acting on the filtered elements (`generateAllElementsRow`), the
    * Listed view, and the Branched/Grouped views (built lazily — see
    * `applyItemsSubView`).
    *
@@ -309,8 +317,9 @@ export function createControllerPanel(options = {}) {
     layer.id = IDS.controllerElementList;
     layer.classList.add(CLASS_NAMES.listElement, CLASS_NAMES.navTarget);
 
+    const filter = generateItemsFilter();
     const switcher = generateItemsSubViewSwitcher();
-    const allElementsRow = generateAllElementsRow(() => themeElements, overlay);
+    const allElementsRow = generateAllElementsRow(getFilteredThemeElements, overlay);
 
     // Not `CLASS_NAMES.navTarget` on the sub-view containers: their own
     // `__content` rules already set `display: flex` at the same
@@ -324,12 +333,189 @@ export function createControllerPanel(options = {}) {
     const groupedContainer = document.createElement('div');
     groupedContainer.classList.add(CLASS_NAMES.groupedElement, CLASS_NAMES.groupedElementContent);
 
-    layer.append(switcher, allElementsRow, listedContainer, branchedContainer, groupedContainer);
+    layer.append(filter, switcher, allElementsRow, listedContainer, branchedContainer, groupedContainer);
 
     // Passed explicitly since `layer` isn't attached to `panelRoot` yet.
     applyItemsSubView(storage.get(STORAGE_KEYS.itemsSubView, DEFAULTS.itemsSubView), layer);
+    applyItemsFilter(layer);
 
     return layer;
+  }
+
+  // ---- Items tab: filter ----------------------------------------------------
+
+  /**
+   * Does `themeElement`'s name (its theme hook, the row label) contain the
+   * filter text? Case-insensitive; always true while the filter is empty.
+   *
+   * @param {import('../model/themeElement.js').ThemeElement} themeElement
+   * @returns {boolean}
+   */
+  function matchesItemsFilter(themeElement) {
+    const needle = itemsFilterQuery.trim().toLowerCase();
+    return !needle || (themeElement.propertyHook ?? '').toLowerCase().includes(needle);
+  }
+
+  /**
+   * @returns {import('../model/themeElement.js').ThemeElement[]} The theme
+   *   elements the filter currently shows (all of them while it's empty).
+   */
+  function getFilteredThemeElements() {
+    return themeElements.filter(matchesItemsFilter);
+  }
+
+  /**
+   * Builds the Items tab's filter: a labelled search box with a clear
+   * button, plus a status line ("12 items found") that screen readers
+   * announce.
+   *
+   * Key events are stopped at the input: they are composed, so they would
+   * otherwise leave the shadow root and reach the page's own shortcuts.
+   *
+   * @returns {Element} The filter, not yet attached to the DOM.
+   */
+  function generateItemsFilter() {
+    const wrapper = document.createElement('div');
+    wrapper.classList.add(CLASS_NAMES.itemsFilter);
+
+    const field = document.createElement('div');
+    field.classList.add(CLASS_NAMES.itemsFilterField);
+
+    const input = document.createElement('input');
+    input.type = 'search';
+    input.id = uniqueId('vd-items-filter');
+    input.classList.add(CLASS_NAMES.itemsFilterInput);
+    input.placeholder = strings.filterItemsPlaceholder;
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    input.value = itemsFilterQuery;
+
+    const label = document.createElement('label');
+    label.htmlFor = input.id;
+    label.classList.add(CLASS_NAMES.visuallyHidden);
+    label.textContent = strings.filterItemsLabel;
+
+    const clear = document.createElement('button');
+    clear.type = 'button';
+    clear.classList.add(CLASS_NAMES.itemsFilterClear, CLASS_NAMES.iconClear);
+    clear.setAttribute('aria-label', strings.clearFilter);
+
+    const status = document.createElement('div');
+    status.classList.add(CLASS_NAMES.itemsFilterStatus);
+    status.setAttribute('role', 'status');
+
+    const setQuery = (value) => {
+      itemsFilterQuery = value;
+      applyItemsFilter(panelRoot);
+    };
+
+    input.addEventListener('input', () => setQuery(input.value));
+    ['keydown', 'keyup', 'keypress'].forEach((type) => {
+      input.addEventListener(type, (event) => event.stopPropagation());
+    });
+    input.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || !input.value) return;
+      event.preventDefault();
+      input.value = '';
+      setQuery('');
+    });
+    clear.addEventListener('click', () => {
+      input.value = '';
+      setQuery('');
+      input.focus();
+    });
+
+    field.append(label, input, clear);
+    wrapper.append(field, status);
+    return wrapper;
+  }
+
+  /**
+   * Applies the filter to every Items sub-view present under `root` and
+   * updates the clear button and status line.
+   *
+   * @param {Element|null} root `panelRoot`, or the Items tab itself while
+   *   `generateItemsTab` builds it.
+   * @returns {void}
+   */
+  function applyItemsFilter(root) {
+    const tab = root?.id === IDS.controllerElementList ? root : root?.querySelector(`#${IDS.controllerElementList}`);
+    if (!tab) return;
+
+    themeElements.forEach((themeElement) => {
+      themeElement.rows.get('listed')?.item.classList.toggle(CLASS_NAMES.filteredOut, !matchesItemsFilter(themeElement));
+    });
+    filterBranchedView(tab.querySelector(`.${CLASS_NAMES.branchedElementContent}`));
+    filterGroupedView();
+    updateItemsFilterStatus(tab);
+  }
+
+  /**
+   * Shows the clear button and the match count while the filter has text.
+   *
+   * @param {Element|null} [tab] The Items tab; looked up in `panelRoot` if omitted.
+   * @returns {void}
+   */
+  function updateItemsFilterStatus(tab = panelRoot?.querySelector(`#${IDS.controllerElementList}`)) {
+    if (!tab) return;
+    const query = itemsFilterQuery.trim();
+    const count = getFilteredThemeElements().length;
+
+    let text = '';
+    if (query && count === 0) text = strings.noItemsMatch.replace('@query', query);
+    else if (query && count === 1) text = strings.itemsFoundOne;
+    else if (query) text = strings.itemsFound.replace('@count', String(count));
+
+    const status = tab.querySelector(`.${CLASS_NAMES.itemsFilterStatus}`);
+    if (status && status.textContent !== text) status.textContent = text;
+    const clear = tab.querySelector(`.${CLASS_NAMES.itemsFilterClear}`);
+    if (clear) clear.hidden = !itemsFilterQuery;
+  }
+
+  /**
+   * Filters the Branched tree: a row stays if it matches or has a
+   * matching descendant. Non-matching ancestors stay dimmed, to show
+   * where a match sits, and collapsed ancestors of a match expand.
+   *
+   * @param {Element|null} container The Branched content container.
+   * @returns {void}
+   */
+  function filterBranchedView(container) {
+    if (!container) return;
+    const filtering = Boolean(itemsFilterQuery.trim());
+
+    const visit = (item) => {
+      let descendantMatches = false;
+      item.querySelectorAll(`:scope > .${CLASS_NAMES.branchedItemChildren} > .${CLASS_NAMES.branchedItem}`).forEach((child) => {
+        if (visit(child)) descendantMatches = true;
+      });
+      const selfMatches = matchesItemsFilter(themeElementByTreeItem.get(item));
+      item.classList.toggle(CLASS_NAMES.filteredOut, !selfMatches && !descendantMatches);
+      item.classList.toggle(CLASS_NAMES.branchedItemFilterContext, filtering && !selfMatches && descendantMatches);
+      if (filtering && selfMatches) expandCollapsedAncestors(item);
+      return selfMatches || descendantMatches;
+    };
+
+    container.querySelectorAll(`:scope > .${CLASS_NAMES.branchedItem}`).forEach(visit);
+  }
+
+  /**
+   * Filters the Grouped view: hides non-matching rows and groups with no
+   * match, and shows each group's match count in its header.
+   *
+   * @returns {void}
+   */
+  function filterGroupedView() {
+    groupSectionsByType.forEach((section, type) => {
+      const matched = section.members.filter(matchesItemsFilter);
+      section.members.forEach((themeElement) => {
+        themeElement.rows.get('grouped')?.item.classList.toggle(CLASS_NAMES.filteredOut, !matchesItemsFilter(themeElement));
+      });
+      section.groupEl.classList.toggle(CLASS_NAMES.filteredOut, matched.length === 0);
+      section.setCount(matched.length);
+      syncGroupSwitchForType(type);
+    });
+    syncAggregateSwitchState();
   }
 
   /**
@@ -428,6 +614,7 @@ export function createControllerPanel(options = {}) {
     });
 
     element.rows.set(view, {
+      item,
       setActivated: (checked) => {
         activation.setChecked(checked);
         if (!checked) return;
@@ -619,6 +806,7 @@ export function createControllerPanel(options = {}) {
 
     const item = document.createElement('div');
     item.classList.add(CLASS_NAMES.branchedItem);
+    themeElementByTreeItem.set(item, themeElement);
 
     const row = document.createElement('div');
     row.classList.add(CLASS_NAMES.branchedItemRow);
@@ -775,6 +963,7 @@ export function createControllerPanel(options = {}) {
     container.innerHTML = '';
     const { roots, childrenOf } = deriveThemeElementTree();
     roots.forEach((themeElement) => container.appendChild(generateTreeItem(themeElement, childrenOf)));
+    filterBranchedView(container);
   }
 
   // ---- Items tab: Grouped sub-view + Aggregate switch --------------------
@@ -859,10 +1048,15 @@ export function createControllerPanel(options = {}) {
     });
 
     groupSwitch.wrapper.addEventListener('click', () => {
-      applyGroupVisible(groupSwitch, members, !groupSwitch.input.checked);
+      applyGroupVisible(groupSwitch, getFilteredGroupMembers(members), !groupSwitch.input.checked);
     });
 
-    groupSectionsByType.set(type, { setCollapsed: applyCollapsed, groupSwitch, members });
+    const groupLabel = groupSwitch.wrapper.querySelector('label');
+    const setCount = (count) => {
+      if (groupLabel) groupLabel.textContent = `${type} - (${count})`;
+    };
+
+    groupSectionsByType.set(type, { setCollapsed: applyCollapsed, groupSwitch, members, groupEl, setCount });
 
     header.append(disclosure, groupSwitch.wrapper);
     groupEl.append(header, childrenContainer);
@@ -879,19 +1073,40 @@ export function createControllerPanel(options = {}) {
   function syncGroupSwitchForType(type) {
     const section = groupSectionsByType.get(type);
     if (!section) return;
-    const visible = section.members.some((themeElement) => overlay?.isThemeElementVisible(themeElement) ?? true);
+    const visible = getFilteredGroupMembers(section.members).some((themeElement) => overlay?.isThemeElementVisible(themeElement) ?? true);
     section.groupSwitch.setChecked(visible);
     section.groupSwitch.wrapper.setAttribute(LAYER_ATTRIBUTES.visible, String(visible));
   }
 
   /**
-   * Is every current group collapsed? Backs the Aggregate switch's state.
+   * A group's switch acts on its members that match the filter — or on
+   * all of them when none do (the group is hidden then anyway).
+   *
+   * @param {import('../model/themeElement.js').ThemeElement[]} members
+   * @returns {import('../model/themeElement.js').ThemeElement[]}
+   */
+  function getFilteredGroupMembers(members) {
+    const matched = members.filter(matchesItemsFilter);
+    return matched.length > 0 ? matched : members;
+  }
+
+  /**
+   * @param {Map<string, import('../model/themeElement.js').ThemeElement[]>} groups
+   * @returns {string[]} The types of the groups the filter leaves on screen.
+   */
+  function getShownGroupTypes(groups) {
+    return Array.from(groups).filter(([, members]) => members.some(matchesItemsFilter)).map(([type]) => type);
+  }
+
+  /**
+   * Is every group on screen collapsed? Backs the Aggregate switch's state.
    *
    * @param {Map<string, import('../model/themeElement.js').ThemeElement[]>} groups
    * @returns {boolean}
    */
   function computeAggregateAllGroups(groups) {
-    return groups.size > 0 && Array.from(groups.keys()).every((type) => groupCollapsedByType.get(type) === true);
+    const shown = getShownGroupTypes(groups);
+    return shown.length > 0 && shown.every((type) => groupCollapsedByType.get(type) === true);
   }
 
   /**
@@ -905,15 +1120,16 @@ export function createControllerPanel(options = {}) {
   }
 
   /**
-   * The Aggregate switch's click: collapses (or expands) every current
-   * group in place, without a rebuild.
+   * The Aggregate switch's click: collapses (or expands) every group on
+   * screen in place, without a rebuild. Groups the filter hides keep
+   * their state.
    *
    * @param {boolean} next New collapsed state for every group.
    * @returns {void}
    */
   function applyAggregateToAllGroups(next) {
     if (!currentGroupTypes) return;
-    currentGroupTypes.forEach((members, type) => {
+    getShownGroupTypes(currentGroupTypes).forEach((type) => {
       groupCollapsedByType.set(type, next);
       groupSectionsByType.get(type)?.setCollapsed(next);
     });
@@ -970,7 +1186,7 @@ export function createControllerPanel(options = {}) {
     });
 
     currentGroupTypes = groups;
-    syncAggregateSwitchState();
+    filterGroupedView();
   }
 
   // ---- Cache tab ------------------------------------------------------
@@ -1637,9 +1853,12 @@ export function createControllerPanel(options = {}) {
     }
 
     const listContent = panelRoot.querySelector(`#${IDS.controllerElementList} .${CLASS_NAMES.listElementContent}`);
-    listContent?.appendChild(generateItemRow(themeElement, 'listed'));
+    const row = generateItemRow(themeElement, 'listed');
+    row.classList.toggle(CLASS_NAMES.filteredOut, !matchesItemsFilter(themeElement));
+    listContent?.appendChild(row);
     branchedView.invalidate();
     groupedView.invalidate();
+    updateItemsFilterStatus();
   }
 
   /**
@@ -1661,6 +1880,8 @@ export function createControllerPanel(options = {}) {
     collapsedById.delete(themeElement.id);
     branchedView.invalidate();
     groupedView.invalidate();
+    // After the overlay splices `themeElement` out (see `createLazySubView`).
+    Promise.resolve().then(() => updateItemsFilterStatus());
   }
 
   /**

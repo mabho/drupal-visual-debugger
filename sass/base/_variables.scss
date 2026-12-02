@@ -425,6 +425,19 @@ $color--shadow: $color--gray;
   --#{$prefix}list-element--list-item--visibility--cursor: pointer;
   --#{$prefix}list-element--list-item--visibility--margin-left: 0;
 
+  // Items tab: filter box.
+  --#{$prefix}items-filter--margin-bottom: calc(var(--#{$prefix}controller--gutter) * .5);
+  --#{$prefix}items-filter--input--font-family: inherit;
+  --#{$prefix}items-filter--input--padding: calc(var(--#{$prefix}controller--gutter) * .25) calc(var(--#{$prefix}controller--gutter) * 1.75) calc(var(--#{$prefix}controller--gutter) * .25) calc(var(--#{$prefix}controller--gutter) * .5);
+  --#{$prefix}items-filter--clear--color: var(--#{$prefix}color--gray-70);
+  --#{$prefix}items-filter--clear--color--hover: var(--#{$prefix}color--gray-100);
+  --#{$prefix}items-filter--clear--right: calc(var(--#{$prefix}controller--gutter) * .25);
+  --#{$prefix}items-filter--status--color: var(--#{$prefix}color--gray-70);
+  --#{$prefix}items-filter--status--font-size: calc(var(--#{$prefix}controller--font-size) * .9);
+  --#{$prefix}items-filter--status--margin-top: calc(var(--#{$prefix}controller--gutter) * .25);
+  // A Branched ancestor shown only because a descendant matches.
+  --#{$prefix}branched-item--filter-context--opacity: .55;
+
   // Items tab: Listed/Branched/Grouped sub-view switcher.
   --#{$prefix}items-subview-switcher--gap: calc(var(--#{$prefix}controller--gutter) * .25);
   --#{$prefix}items-subview-switcher--margin-bottom: calc(var(--#{$prefix}controller--gutter) * .5);

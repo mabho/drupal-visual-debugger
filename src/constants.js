@@ -70,9 +70,12 @@ export const CLASS_NAMES = {
   // Placeholder in a childless Branched row's disclosure slot, keeping it
   // aligned with sibling rows that have a disclosure button.
   iconMinus: 'icon-minus',
+  iconClear: 'icon-clear',
   iconSquare: 'icon-square',
   iconWithinContent: 'icon-within-content',
   clickDragButton: 'click-drag-button',
+  // Hidden on screen, still read by screen readers.
+  visuallyHidden: 'visually-hidden',
   // Strip at the top of the panel, shown only in dev builds.
   devBuildBadge: 'dev-build-badge',
 
@@ -102,6 +105,15 @@ export const CLASS_NAMES = {
   listItemVisibility: 'list-item__visibility',
   listElementItemSelectAll: 'list-item--select-all',
 
+  // Items tab's type-to-filter box, above the sub-view switcher.
+  // `filteredOut` hides a row or group that doesn't match.
+  itemsFilter: 'items-filter',
+  itemsFilterField: 'items-filter__field',
+  itemsFilterInput: 'items-filter__input',
+  itemsFilterClear: 'items-filter__clear',
+  itemsFilterStatus: 'items-filter__status',
+  filteredOut: 'filtered-out',
+
   // Items tab's Listed/Branched/Grouped sub-view switcher.
   itemsSubViewSwitcher: 'items-subview-switcher',
   itemsSubViewButton: 'items-subview-switcher__button',
@@ -113,6 +125,8 @@ export const CLASS_NAMES = {
   branchedItemChildren: 'branched-item__children',
   branchedItemDisclosure: 'branched-item__disclosure',
   branchedItemCollapsed: 'branched-item--collapsed',
+  // A non-matching ancestor kept (dimmed) to show where a match sits.
+  branchedItemFilterContext: 'branched-item--filter-context',
 
   // Grouped (by objectType) sub-view. `--collapsed` as in Branched.
   groupedElement: 'grouped',
