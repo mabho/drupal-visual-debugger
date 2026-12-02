@@ -43,11 +43,16 @@ function parseListItems(body) {
  * reset trigger (`END RENDERER`) sits at the end of a block, after any
  * nested child's own complete cycle.
  *
+ * Rescanning needs `seenBlocks`: a block with no element can't carry the
+ * `cacheLayerId` marker, so only this set stops it being reported again.
+ *
  * @param {Element} [root] Root element to scan. Defaults to `document.body`.
+ * @param {WeakSet<Comment>} [seenBlocks] `START RENDERER` comments already
+ *   reported; matched blocks are added to it.
  * @returns {import('../model/cacheElement.js').CacheElement[]} One entry
  *   per newly-matched block, in document order.
  */
-export function parseCacheDebugElements(root = document.body) {
+export function parseCacheDebugElements(root = document.body, seenBlocks = new WeakSet()) {
   const cacheElements = [];
   const stack = [];
   let current = null;
@@ -106,12 +111,14 @@ export function parseCacheDebugElements(root = document.body) {
 
     if (RE_CACHE_END.test(text)) {
       const dataNode = findBoundedElementSibling(startNode, RE_CACHE_START, RE_CACHE_END);
-      const alreadyMatched = dataNode?.hasAttribute(LAYER_ATTRIBUTES.cacheLayerId);
+      const alreadyMatched = seenBlocks.has(startNode) || dataNode?.hasAttribute(LAYER_ATTRIBUTES.cacheLayerId);
 
       if (!alreadyMatched) {
         current.dataNode = dataNode ?? null;
+        current.startComment = startNode;
         current.id = `cache-element-${Math.random().toString(36).substring(7)}`;
         if (dataNode) dataNode.setAttribute(LAYER_ATTRIBUTES.cacheLayerId, current.id);
+        seenBlocks.add(startNode);
         cacheElements.push(current);
       }
 

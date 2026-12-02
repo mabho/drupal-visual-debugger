@@ -17,6 +17,8 @@
  * @property {string|null} renderingTime Only present on a cache miss (the
  *   actual-render path) — always absent on a hit.
  * @property {Element|null} dataNode The real DOM element this entry describes.
+ * @property {Comment|null} startComment The block's `START RENDERER`
+ *   comment — identifies the block across rescans, element or not.
  * @property {Element|null} instanceLayer Populated later by the overlay engine.
  * @property {{setActivated: (checked: boolean) => void, setVisible: (visible: boolean) => void, remove: () => void}|null} cacheRow
  *   Set by the controller panel's Cache tab row builder — same contract
@@ -43,6 +45,7 @@ export function createEmptyCacheElement() {
     preBubblingMaxAge: null,
     renderingTime: null,
     dataNode: null,
+    startComment: null,
     instanceLayer: null,
     cacheRow: null,
   };

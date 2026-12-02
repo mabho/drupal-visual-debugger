@@ -1220,6 +1220,8 @@ export function createControllerPanel(options = {}) {
       noElementLabel.textContent = label;
       noElementLabel.title = strings.noElementForCacheEntry;
       header.append(noElementLabel);
+      // No overlay drives this row; registered so it can be removed.
+      cacheElement.cacheRow = { setActivated() {}, setVisible() {}, remove: () => item.remove() };
     }
 
     item.appendChild(header);

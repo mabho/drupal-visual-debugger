@@ -42,8 +42,10 @@ export function init(options = {}) {
   }
   root.classList.add(CLASS_NAMES.initialized);
 
+  // Per-instance, so destroy() + init() rescans from scratch.
+  const seenCacheBlocks = new WeakSet();
   const themeElements = parseThemeDebugElements(root);
-  const cacheElements = parseCacheDebugElements(root);
+  const cacheElements = parseCacheDebugElements(root, seenCacheBlocks);
   if (debug) {
     // eslint-disable-next-line no-console
     console.debug('[drupal-visual-debugger] parsed theme elements:', themeElements);
@@ -69,7 +71,8 @@ export function init(options = {}) {
    *
    * Cache elements follow the same shape, except `cacheOverlay` only
    * tracks the dataNode-having subset, so this function owns the shared
-   * `cacheElements` array's push/splice directly instead.
+   * `cacheElements` array's push/splice directly instead. An entry with
+   * no element is evicted once its `START RENDERER` comment is gone.
    *
    * @returns {void}
    */
@@ -86,29 +89,30 @@ export function init(options = {}) {
         overlay.removeThemeElement(themeElement);
       });
 
-    parseCacheDebugElements(root).forEach((cacheElement) => {
+    parseCacheDebugElements(root, seenCacheBlocks).forEach((cacheElement) => {
       cacheElements.push(cacheElement);
       if (cacheElement.dataNode) cacheOverlay.addThemeElement(cacheElement);
       panel.addCacheElement(cacheElement);
     });
 
     cacheElements
-      .filter((cacheElement) => cacheElement.dataNode && !cacheElement.dataNode.isConnected)
+      .filter((cacheElement) => !(cacheElement.dataNode ?? cacheElement.startComment).isConnected)
       .forEach((cacheElement) => {
         panel.removeCacheElement(cacheElement);
-        cacheOverlay.removeThemeElement(cacheElement);
+        if (cacheElement.dataNode) cacheOverlay.removeThemeElement(cacheElement);
+        seenCacheBlocks.delete(cacheElement.startComment);
         const index = cacheElements.indexOf(cacheElement);
         if (index !== -1) cacheElements.splice(index, 1);
       });
   }
 
   const overlay = createOverlayEngine({ themeElements, onDomChanged: reconcileDynamicContent });
-  // A second, fully independent overlay engine instance for cache
-  // elements — only ever constructed over the dataNode-having subset
-  // (`createOverlayEngine` assumes every element it's given has one).
+  // A second, independent engine for cache elements, over the subset with
+  // a `dataNode` (`createOverlayEngine` assumes every element has one).
+  // No `onDomChanged`: both engines watch the same document, and one
+  // reconcile per burst of changes covers both.
   const cacheOverlay = createOverlayEngine({
     themeElements: cacheElements.filter((cacheElement) => cacheElement.dataNode),
-    onDomChanged: reconcileDynamicContent,
   });
   const panel = createControllerPanel({ storage, strings, themeElements, overlay, cacheElements, cacheOverlay });
 
