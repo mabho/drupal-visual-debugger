@@ -59,8 +59,10 @@ npm run build:dev # one-off dev build
 `src/buildInfo.js`): the panel shows a "Dev build · compiled <time>" strip
 and `init()` logs it. Plain `build` must stay unstamped — it's what CI
 releases and what the Drupal module copies — so never make dev the
-default. A running `watch` keeps executing the `build.mjs` it started
-with: restart it after editing `build.mjs`.
+default. `package.json` is re-read on every (re)build and `watch` also
+watches it, so a version bump reaches the banners and the strip without
+a restart. A running `watch` keeps executing the `build.mjs` it started
+with, though: restart it after editing `build.mjs`.
 
 There is no test suite and no lint script configured in this package.
 

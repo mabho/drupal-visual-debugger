@@ -10,21 +10,23 @@ const watch = process.argv.includes('--watch');
 const dev = watch || process.argv.includes('--dev');
 
 // package.json is this project's single source of truth for the version
-// stamped into every dist/ output below — read once here rather than
-// hardcoding it anywhere else so the two can never drift apart.
-const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
-const repoUrl = pkg.repository?.url?.replace(/^git\+/, '').replace(/\.git$/, '');
+// stamped into every dist/ output below. Re-read on every (re)build, so a
+// long-running watch picks up a version bump without a restart.
+const readPackage = () => JSON.parse(readFileSync('package.json', 'utf8'));
 
 // `/*!`, not `/*` — the "preserve this comment" convention nearly every
 // CSS/JS minifier (esbuild's own included, though esbuild's `banner`
 // bypasses minification entirely anyway — see below) and downstream
 // bundler respects, so the banner survives even if the consuming project
 // runs this output through its own build step.
-const BANNER = `/*!
+function makeBanner(pkg) {
+  const repoUrl = pkg.repository?.url?.replace(/^git\+/, '').replace(/\.git$/, '');
+  return `/*!
  * ${pkg.name} v${pkg.version}
  * ${repoUrl}
  * License: ${pkg.license}
  */`;
+}
 
 const shared = {
   entryPoints: ['src/index.js'],
@@ -71,10 +73,11 @@ const jsBuilds = [
  * @returns {object[]}
  */
 function jsBuildOptions() {
+  const pkg = readPackage();
   const info = { version: pkg.version, dev, builtAt: new Date().toISOString() };
   const banner = dev
-    ? BANNER.replace(' */', ` * DEV BUILD, compiled ${info.builtAt}\n */`)
-    : BANNER;
+    ? makeBanner(pkg).replace(' */', ` * DEV BUILD, compiled ${info.builtAt}\n */`)
+    : makeBanner(pkg);
   return jsBuilds.map((options) => ({
     ...options,
     define: { __VD_BUILD_INFO__: JSON.stringify(info) },
@@ -169,7 +172,7 @@ async function buildPanelStyles() {
 }
 
 /**
- * Prepends `BANNER` to compiled CSS, keeping any sourcemap aligned: each
+ * Prepends the banner to compiled CSS, keeping any sourcemap aligned: each
  * line the banner adds needs one empty `;` entry prepended to the
  * sourcemap's `mappings` string (Source Map v3), or every mapped position
  * ends up off by however many lines the banner pushed the content down.
@@ -180,9 +183,10 @@ async function buildPanelStyles() {
  * @returns {{ css: string, sourceMap: object|undefined }}
  */
 function prependCssBanner(css, sourceMap) {
-  const bannerLineCount = BANNER.split('\n').length;
+  const banner = makeBanner(readPackage());
+  const bannerLineCount = banner.split('\n').length;
   return {
-    css: `${BANNER}\n${css}`,
+    css: `${banner}\n${css}`,
     sourceMap: sourceMap && {
       ...sourceMap,
       mappings: ';'.repeat(bannerLineCount) + sourceMap.mappings,
@@ -255,7 +259,20 @@ if (watch) {
     }
   });
 
-  console.log('Watching for changes (src/ and sass/ via fs.watch)...');
+  // A version bump changes every banner. Watches the directory, not the
+  // file: an editor or npm that saves by replacing package.json would
+  // leave a file watch pointing at the old, deleted inode.
+  watchFs('.', (eventType, filename) => {
+    if (filename !== 'package.json') return;
+    try {
+      buildStyles();
+      rebuildJs().then(() => console.log('Rebuilt for package.json change.'));
+    } catch (error) {
+      console.error('Rebuild failed:', error.message);
+    }
+  });
+
+  console.log('Watching for changes (src/, sass/ and package.json via fs.watch)...');
 } else {
   await buildPanelStyles();
   await Promise.all(jsBuildOptions().map((options) => esbuild.build(options)));
