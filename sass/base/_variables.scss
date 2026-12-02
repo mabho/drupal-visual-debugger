@@ -276,8 +276,6 @@ $color--shadow: $color--gray;
   --#{$prefix}controller--font-size: .875rem;
   --#{$prefix}controller--flex-direction: column;
   --#{$prefix}controller--font-size--title: 1.25rem;
-  --#{$prefix}controller--h3--border-bottom: solid #{functions.to-rem(2px)} var(--#{$prefix}color--gray-30);
-  --#{$prefix}controller--h3--font-size: 1.25rem;
   --#{$prefix}controller--max-width: 50%;
   --#{$prefix}controller--min-width: #{functions.to-rem(300px)};
   --#{$prefix}controller--padding: 0;
@@ -301,7 +299,7 @@ $color--shadow: $color--gray;
   --#{$prefix}selected-element--cache-details--gap: var(--#{$prefix}controller--gutter);
 
   // Selected Element Suggestions.
-  --#{$prefix}selected-element--suggedtions--gap: calc(var(--#{$prefix}controller--gutter) * 0.125);
+  --#{$prefix}selected-element--suggestions--gap: calc(var(--#{$prefix}controller--gutter) * 0.125);
 
   // Selected Element cache.
   --#{$prefix}selected-element--cache-details--field--gap: calc(var(--#{$prefix}controller--gutter) * .125);
@@ -421,7 +419,7 @@ $color--shadow: $color--gray;
   --#{$prefix}list-element--list-item--visibility--cursor: pointer;
   --#{$prefix}list-element--list-item--visibility--margin-left: 0;
 
-  // Items tab: Listed/Branched sub-view switcher.
+  // Items tab: Listed/Branched/Grouped sub-view switcher.
   --#{$prefix}items-subview-switcher--gap: calc(var(--#{$prefix}controller--gutter) * .25);
   --#{$prefix}items-subview-switcher--margin-bottom: calc(var(--#{$prefix}controller--gutter) * .5);
   --#{$prefix}items-subview-button--background-color: var(--#{$prefix}color--gray-20);
@@ -431,8 +429,6 @@ $color--shadow: $color--gray;
   --#{$prefix}items-subview-button--cursor: pointer;
 
   // Items tab: Branched (tree) sub-view.
-  --#{$prefix}branched-element--background-color: var(--#{$prefix}list-element--background-color);
-  --#{$prefix}branched-element--padding: var(--#{$prefix}controller--gutter);
   --#{$prefix}branched-element--content--gap: calc(var(--#{$prefix}controller--gutter) * .25);
   --#{$prefix}branched-item--row--gap: calc(var(--#{$prefix}controller--gutter) * .145);
   --#{$prefix}branched-item--children--gap: var(--#{$prefix}branched-item--row--gap);
@@ -467,8 +463,6 @@ $color--shadow: $color--gray;
   --#{$prefix}cache-element--padding: var(--#{$prefix}controller--gutter);
   --#{$prefix}cache-element--content--gap: var(--#{$prefix}branched-element--content--gap);
   --#{$prefix}cache-item--gap: calc(var(--#{$prefix}controller--gutter) * .25);
-
-  // Cache details
 }
 
 $object-type-colors: (

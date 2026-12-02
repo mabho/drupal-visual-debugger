@@ -7,9 +7,7 @@
     font-size: var(--#{variables.$prefix}icon--font-size);
   }
 
-  // Prepares an icon layer to be displayed within content (e.g. the
-  // Items tab's Grouped sub-view's per-type color swatch, before its
-  // label.
+  // An icon shown inline with text (e.g. a Grouped header's color swatch).
   .icon-within-content {
     line-height: 1.5;
   }
@@ -42,7 +40,7 @@
     line-height: .7;
   }
 
-  // Toggle on/off icons.
+  // Checkbox icons.
   .icon-checkbox-checked,
   .icon-checkbox-unchecked {
     background-color: var(--#{variables.$prefix}color--white);

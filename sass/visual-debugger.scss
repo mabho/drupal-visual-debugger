@@ -21,6 +21,23 @@
   text-align: center;
 }
 
+// Nested children under a Branched row or a Grouped header.
+%disclosure-children {
+  display: flex;
+  flex-direction: column;
+  gap: var(--#{variables.$prefix}branched-item--children--gap);
+  margin-top: var(--#{variables.$prefix}branched-item--children--margin-top);
+  padding-left: var(--#{variables.$prefix}branched-item--children--padding-left);
+}
+
+// Every Items sub-view container but the active one is hidden. Outranks
+// the containers' unconditional `display: flex` by specificity, rather
+// than relying on `.nav-target`'s same-specificity `display: none`
+// winning a source-order tie.
+%subview-inactive {
+  display: none;
+}
+
 %disclosure-interactive {
   background: transparent;
   border: 0;
@@ -252,7 +269,7 @@
       &__suggestions {
         display: flex;
         flex-direction: column;
-        gap: var(--#{variables.$prefix}selected-element--suggedtions--gap);
+        gap: var(--#{variables.$prefix}selected-element--suggestions--gap);
 
         &-wrapper {
           @extend %selected-item-wrapper;
@@ -307,11 +324,8 @@
       background-color: var(--#{variables.$prefix}list-element--background-color);
       padding: var(--#{variables.$prefix}list-element--padding);
 
-      // `:not(.active)` outranks the unconditional `display: flex` below
-      // by specificity, rather than relying on `.nav-target`'s same-
-      // specificity `display: none` to win a source-order tie.
       &__content:not(.active) {
-        display: none;
+        @extend %subview-inactive;
       }
 
       &__content {
@@ -358,13 +372,6 @@
             white-space: nowrap;
           }
 
-          &[data-vd-list-item-activated='true'] {
-            label {
-              background-color: rgba(var(--#{variables.$prefix}color--object-type), var(--#{variables.$prefix}object-type--transparency--hover));
-            }
-          }
-
-          &--hover,
           &:hover {
             label {
               background-color: rgba(var(--#{variables.$prefix}color--object-type), var(--#{variables.$prefix}object-type--transparency--hover));
@@ -388,7 +395,7 @@
       }
     }
 
-    // Items tab: Listed/Branched sub-view switcher.
+    // Items tab: Listed/Branched/Grouped sub-view switcher.
     .items-subview-switcher {
       display: flex;
       gap: var(--#{variables.$prefix}items-subview-switcher--gap);
@@ -413,13 +420,8 @@
 
     // Items tab: Branched (tree) sub-view.
     .branched {
-      background-color: var(--#{variables.$prefix}branched-element--background-color);
-      padding: var(--#{variables.$prefix}branched-element--padding);
-
-      // See the matching `.list__content:not(.active)` rule above for why
-      // this exists instead of reusing `.nav-target`.
       &__content:not(.active) {
-        display: none;
+        @extend %subview-inactive;
       }
 
       &__content {
@@ -434,8 +436,7 @@
           column-gap: var(--#{variables.$prefix}branched-item--row--gap);
           display: flex;
 
-          // Reuses the List tab's activation/visibility switch styling
-          // verbatim (see buildRowControls in controllerPanel.js).
+          // The Items rows' switch styling (see buildRowControls).
           .list-item__activation {
             flex: 1;
           }
@@ -464,11 +465,7 @@
         }
 
         &__children {
-          display: flex;
-          flex-direction: column;
-          gap: var(--#{variables.$prefix}branched-item--children--gap);
-          margin-top: var(--#{variables.$prefix}branched-item--children--margin-top);
-          padding-left: var(--#{variables.$prefix}branched-item--children--padding-left);
+          @extend %disclosure-children;
         }
       }
     }
@@ -478,10 +475,8 @@
       background-color: var(--#{variables.$prefix}grouped-element--background-color);
       padding: var(--#{variables.$prefix}grouped-element--padding);
 
-      // See the matching `.list__content:not(.active)` rule above for why
-      // this exists instead of reusing `.nav-target`.
       &__content:not(.active) {
-        display: none;
+        @extend %subview-inactive;
       }
 
       &__content {
@@ -529,11 +524,7 @@
         }
 
         &__children {
-          display: flex;
-          flex-direction: column;
-          gap: var(--#{variables.$prefix}branched-item--children--gap);
-          margin-top: var(--#{variables.$prefix}branched-item--children--margin-top);
-          padding-left: var(--#{variables.$prefix}branched-item--children--padding-left);
+          @extend %disclosure-children;
         }
       }
     }
@@ -569,7 +560,7 @@
 
     // Cache tab — a top-level tab (like Selected/Items), shown/hidden via
     // the generic `.nav-target`/`.active` rule, not a sub-view switcher,
-    // so (unlike `.list`/`.branched`/`.grouped`) its `__content` needs no
+    // so (unlike the Items sub-views) its `__content` needs no
     // `:not(.active)` override of its own.
     .cache {
       background-color: var(--#{variables.$prefix}cache-element--background-color);
@@ -591,8 +582,7 @@
           column-gap: var(--#{variables.$prefix}list-element--list-item--gap);
           display: flex;
 
-          // Reuses the Items tab's row switch styling verbatim (see
-          // buildRowControls in controllerPanel.js).
+          // The Items rows' switch styling (see buildRowControls).
           .list-item__activation {
             flex: 1;
           }
