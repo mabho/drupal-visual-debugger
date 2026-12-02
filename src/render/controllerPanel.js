@@ -2,6 +2,7 @@ import { CLASS_NAMES, IDS, LAYER_ATTRIBUTES, STORAGE_KEYS, DEFAULTS } from '../c
 import { webStorageAdapter } from '../storage/webStorageAdapter.js';
 import { defaultStrings } from '../i18n/defaultStrings.js';
 import { createOnOffSwitch } from './onOffSwitch.js';
+import { buildInfo, describeDevBuild } from '../buildInfo.js';
 // Generated at build time (build.mjs's buildPanelStyles(), gitignored) —
 // the panel's compiled CSS plus base64-embedded icon font/Open Sans, for
 // the panel's Shadow DOM (separate from the overlay's dist/*.css copies).
@@ -1198,6 +1199,14 @@ export function createControllerPanel(options = {}) {
     const form = document.createElement('form');
     form.classList.add(CLASS_NAMES.form);
     form.appendChild(wrapper);
+
+    if (buildInfo.dev) {
+      const badge = document.createElement('div');
+      badge.classList.add(CLASS_NAMES.devBuildBadge);
+      badge.textContent = describeDevBuild();
+      badge.title = buildInfo.builtAt;
+      layer.appendChild(badge);
+    }
 
     // Gated on `themeElements` only: render-cache debugging on with Twig
     // debugging off still shows the empty-state message.

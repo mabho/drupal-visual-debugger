@@ -73,6 +73,8 @@ export const CLASS_NAMES = {
   iconSquare: 'icon-square',
   iconWithinContent: 'icon-within-content',
   clickDragButton: 'click-drag-button',
+  // Strip at the top of the panel, shown only in dev builds.
+  devBuildBadge: 'dev-build-badge',
 
   // "No debug data" placeholder, shown instead of the tabs when there are
   // no theme elements.

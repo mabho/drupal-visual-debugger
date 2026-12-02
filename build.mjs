@@ -4,6 +4,10 @@ import { compress as compressWoff2 } from 'wawoff2';
 import { writeFileSync, readFileSync, cpSync, mkdirSync } from 'node:fs';
 
 const watch = process.argv.includes('--watch');
+// Dev builds are stamped (see jsBuildOptions) so the panel can show it is
+// running a fresh local compile. Opt-in only: `npm run build` (what CI
+// releases and what the Drupal module copies) stays unstamped.
+const dev = watch || process.argv.includes('--dev');
 
 // package.json is this project's single source of truth for the version
 // stamped into every dist/ output below — read once here rather than
@@ -31,11 +35,6 @@ const shared = {
   // '../../generated/panelStyles.css'` and get its contents as a plain
   // string (esbuild's built-in text loader) — see buildPanelStyles() below.
   loader: { '.css': 'text' },
-  // Added to every JS output verbatim, *after* bundling/minification —
-  // esbuild's own sourcemap generation already accounts for the extra
-  // lines this inserts, so all four JS builds (including the minified
-  // one) stay correctly mapped with no extra work here.
-  banner: { js: BANNER },
 };
 
 const jsBuilds = [
@@ -60,6 +59,28 @@ const jsBuilds = [
     minify: true,
   },
 ];
+
+/**
+ * The JS build options, stamped with a fresh build time. Called on every
+ * (re)build, since watch mode needs a new time per rebuild.
+ *
+ * `__VD_BUILD_INFO__` is replaced at build time and read by
+ * `src/buildInfo.js`. The banner is added after bundling/minification;
+ * esbuild's sourcemaps already account for its lines.
+ *
+ * @returns {object[]}
+ */
+function jsBuildOptions() {
+  const info = { version: pkg.version, dev, builtAt: new Date().toISOString() };
+  const banner = dev
+    ? BANNER.replace(' */', ` * DEV BUILD, compiled ${info.builtAt}\n */`)
+    : BANNER;
+  return jsBuilds.map((options) => ({
+    ...options,
+    define: { __VD_BUILD_INFO__: JSON.stringify(info) },
+    banner: { js: banner },
+  }));
+}
 
 // Static weights vendored in fonts/open-sans/ (Google Fonts' "Open Sans
 // Semi Condensed" cut — see README "Open Sans"). No true Regular/400 cut
@@ -209,12 +230,10 @@ if (watch) {
   // esbuild's own context().watch() uses its Go binary's file watcher, which
   // doesn't reliably pick up changes in this environment. Rebuilding via
   // Node's fs.watch (same mechanism as the Sass watcher below) is reliable.
-  const contexts = await Promise.all(
-    jsBuilds.map((options) => esbuild.context(options))
-  );
-
+  // Full builds rather than context().rebuild(), whose options (and so the
+  // build-time stamp) are fixed at creation; the bundle is small enough.
   const rebuildJs = () =>
-    Promise.all(contexts.map((ctx) => ctx.rebuild())).catch((error) =>
+    Promise.all(jsBuildOptions().map((options) => esbuild.build(options))).catch((error) =>
       console.error('JS rebuild failed:', error.message)
     );
 
@@ -239,7 +258,7 @@ if (watch) {
   console.log('Watching for changes (src/ and sass/ via fs.watch)...');
 } else {
   await buildPanelStyles();
-  await Promise.all(jsBuilds.map((options) => esbuild.build(options)));
+  await Promise.all(jsBuildOptions().map((options) => esbuild.build(options)));
   buildStyles();
 
   console.log(

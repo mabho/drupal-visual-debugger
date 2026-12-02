@@ -52,7 +52,15 @@ npm install       # install esbuild + sass (only devDependencies)
 npm run build     # one-shot build: JS bundles + compiled CSS + fonts
 npm run watch     # rebuild on change (uses node:fs watch, not esbuild's own
                    # watcher — see comment in build.mjs on why)
+npm run build:dev # one-off dev build
 ```
+
+`watch` and `build:dev` stamp a dev build (`__VD_BUILD_INFO__`, read by
+`src/buildInfo.js`): the panel shows a "Dev build · compiled <time>" strip
+and `init()` logs it. Plain `build` must stay unstamped — it's what CI
+releases and what the Drupal module copies — so never make dev the
+default. A running `watch` keeps executing the `build.mjs` it started
+with: restart it after editing `build.mjs`.
 
 There is no test suite and no lint script configured in this package.
 

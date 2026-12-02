@@ -113,6 +113,16 @@
       }
     }
 
+    // Dev-build strip (see build.mjs); never present in release builds.
+    .dev-build-badge {
+      background-color: var(--#{variables.$prefix}dev-build-badge--background-color);
+      color: var(--#{variables.$prefix}dev-build-badge--color);
+      font-family: var(--#{variables.$prefix}font-family--monospace);
+      font-size: var(--#{variables.$prefix}dev-build-badge--font-size);
+      padding: var(--#{variables.$prefix}dev-build-badge--padding);
+      text-align: center;
+    }
+
     .activation-form {
       background-color: var(--#{variables.$prefix}controller--activation-form--background-color);
       border-radius: var(--#{variables.$prefix}controller--activation-form--border-radius);

@@ -6,6 +6,7 @@ import { webStorageAdapter } from './storage/webStorageAdapter.js';
 import { createMemoryStorageAdapter } from './storage/memoryStorageAdapter.js';
 import { defaultStrings } from './i18n/defaultStrings.js';
 import { CLASS_NAMES, IDS, LAYER_ATTRIBUTES, STORAGE_KEYS } from './constants.js';
+import { buildInfo, describeDevBuild } from './buildInfo.js';
 
 /**
  * Initializes the visual debugger against `root` (defaults to
@@ -41,6 +42,11 @@ export function init(options = {}) {
     return null;
   }
   root.classList.add(CLASS_NAMES.initialized);
+
+  if (buildInfo.dev) {
+    // eslint-disable-next-line no-console
+    console.info(`[drupal-visual-debugger] ${describeDevBuild()} (${buildInfo.builtAt})`);
+  }
 
   // Per-instance, so destroy() + init() rescans from scratch.
   const seenCacheBlocks = new WeakSet();
@@ -161,4 +167,5 @@ export {
   IDS,
   LAYER_ATTRIBUTES,
   STORAGE_KEYS,
+  buildInfo,
 };

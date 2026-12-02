@@ -94,6 +94,22 @@ all hand-authored) that `controllerPanel.js` imports directly; it's not
 part of the published package on its own, only embedded into the JS
 bundles above. See "Shadow DOM" below.
 
+### Dev builds
+
+`npm run watch` (rebuild on every change) and `npm run build:dev` (one-off)
+produce **dev builds**, stamped with their compile time:
+
+- a yellow strip at the top of the panel: `Dev build · v1.3.1 · compiled 14:32:05`
+  (hover it for the full timestamp);
+- a console line on each `init()`: `[drupal-visual-debugger] Dev build · …`;
+- a `DEV BUILD, compiled <ISO time>` line in the JS bundles' banner comment;
+- `buildInfo.dev === true` on the exported `buildInfo` object.
+
+Each rebuild refreshes the time, so the strip tells you which compile a
+page is actually running. `npm run build`, which the release workflow
+uses, never stamps anything: release assets (and any copy made from a plain
+build, e.g. for the Drupal module) show no strip and log nothing.
+
 ## Releasing a new version
 
 Pushing a tag that matches this repo's existing version pattern — a plain

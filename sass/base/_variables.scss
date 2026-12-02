@@ -351,6 +351,12 @@ $color--shadow: $color--gray;
   --#{$prefix}controller--activation-form-wrapper--flex-direction: row;
   --#{$prefix}controller--activation-form-wrapper--justify-content: flex-start;
 
+  // Dev-build strip.
+  --#{$prefix}dev-build-badge--background-color: var(--#{$prefix}color--light-yellow);
+  --#{$prefix}dev-build-badge--color: var(--#{$prefix}color--gray-90);
+  --#{$prefix}dev-build-badge--font-size: calc(var(--#{$prefix}controller--font-size) * .9);
+  --#{$prefix}dev-build-badge--padding: calc(var(--#{$prefix}controller--gutter) * .125) calc(var(--#{$prefix}controller--gutter) * .5);
+
   // Content Auto-scroll.
   --#{$prefix}controller--content-auto-scroll--background-color: transparent;
   --#{$prefix}controller--content-auto-scroll--flex-direction: column;
