@@ -162,7 +162,16 @@ whoever touches this next:
 
 The core split is **parsing vs. rendering vs. everything-injectable**:
 
-- `src/parser/drupalThemeDebugParser.js` — the *only* Drupal-specific file.
+- `src/parser/drupalThemeDebugParser.js` and `drupalCacheDebugParser.js` —
+  the only Drupal-specific files. The cache parser reads render-cache debug
+  comments (`START RENDERER` … `END RENDERER`, from `renderer.config.debug`)
+  into `CacheElement`s, independently of the theme parser; a cache block may
+  have no element at all, so rescans dedupe it by its start comment
+  (`seenBlocks`, owned per `init()` instance) rather than by a node attribute.
+  Both use `boundedElementSibling.js`, which must skip the overlay's
+  sticky-tracking sentinels — one sits right before each sticky element and
+  would otherwise be parsed as that block's element.
+  The theme parser:
   Walks comment nodes under a root element and turns each
   `THEME DEBUG ... BEGIN OUTPUT` block into a plain `ThemeElement` object
   (see `src/model/themeElement.js`). Regexes here are written as real regex
@@ -175,11 +184,14 @@ The core split is **parsing vs. rendering vs. everything-injectable**:
 - `src/render/overlayLayer.js` — fully Drupal-agnostic. Builds/positions the
   per-element overlay boxes (`baseLayer`), owns single-selection state
   (`setChecked`/`isChecked`/`toggleChecked`), and keeps overlays aligned via
-  `ResizeObserver` + a `MutationObserver` on `document.body[style]` (for
-  things like an admin toolbar shifting body padding).
+  `ResizeObserver`, a document-wide `MutationObserver`, and sticky/fixed
+  position tracking. `index.js` runs two independent instances: one for
+  theme elements, one for cache elements with a `dataNode`. Only the theme
+  engine gets `onDomChanged`, so a burst of page changes triggers one
+  rescan, not two.
 - `src/render/controllerPanel.js` — builds the fly-out inspector panel: tabs
-  navigation, Active Element / Selected Element / List views, resize handle,
-  activation persistence. Also fully agnostic — no `localStorage` or
+  navigation, Active Element, the Selected / Items (Listed, Branched,
+  Grouped sub-views) / Cache tabs, resize handle, activation persistence. Also fully agnostic — no `localStorage` or
   `Drupal.t()` calls directly; both are injected (see below). Renders
   behind a Shadow DOM boundary (`panelHost`/`panelRoot`, see the Shadow DOM
   note below) — `panelRoot` is the internal, styled content root every
@@ -214,22 +226,23 @@ rather than DOM event bubbling or synthetic clicks:
   `resetActiveThemeElement` (hover) and `setDefaultThemeElement` /
   `resetDefaultThemeElement` (selection), attached via
   `overlay.attachControllerHooks(panel)`.
-- The panel's List tab calls back into the overlay engine directly
-  (`overlay.toggleThemeElementSelection`, `overlay.setThemeElementVisible`,
-  `overlay.hoverThemeElement`/`unhoverThemeElement`) rather than dispatching
+- Panel rows (Items sub-views, Cache tab) call back into their overlay
+  engine directly (`toggleThemeElementSelection`, `setThemeElementVisible`,
+  `hoverThemeElement`/`unhoverThemeElement`) rather than dispatching
   synthetic `click()`s on the overlay layer — two-way synthetic-click
-  forwarding between the overlay and a list row would bounce a click back
-  and forth. Conversely, each `ThemeElement` carries a `listRow.setActivated`
-  callback (set when the List tab builds itself) so the overlay's own
-  `setChecked()` can keep the List row's switch in sync when selection
-  happens from hovering/clicking the overlay itself.
+  forwarding between the overlay and a row would bounce a click back and
+  forth. Conversely, every row registers itself in its element's `rows`
+  map (keyed by view: `listed`/`branched`/`grouped`/`cache`, via
+  `buildElementRow`), and the engine's `setChecked`/`setVisible` notify
+  every entry — so selection or visibility changed from the overlay, or
+  from another view, keeps all rows in sync.
 
 **Shared vocabulary**: `src/constants.js` centralizes every class name,
 element ID, and data-attribute used by both the JS and
-`sass/visual-debugger.scss`, and is kept byte-for-byte identical to the
-original `visual_debugger` module's markup so the module's existing
-`css/source` styles keep working. When adding a new UI element, add its
-name here rather than inlining a string in the render code or the Sass.
+`sass/visual-debugger.scss`. When adding a new UI element, add its name
+here rather than inlining a string in the render code or the Sass. The
+`visual_debugger` Drupal module's own markup/CSS is not kept in sync with
+these names; adjust the module when it adopts a new library build.
 
 **CSS**: `sass/visual-debugger.scss` is entirely var-driven — every rule
 reads a `--vd-*` custom property (prefix is `$prefix` in
@@ -283,10 +296,21 @@ fetched from Google at build or run time.
 
 ## Adding a new ThemeElement-driven feature (e.g. a new panel tab)
 
-Follow the List tab as the template (`generateListTab`/`generateListItem` in
-`controllerPanel.js`, `listElement*`/`listItem*` entries in
+Follow the Items tab as the template (`generateItemsTab`/`generateItemRow`
+in `controllerPanel.js`, `listElement*`/`listItem*` entries in
 `constants.js`, `.list`/`.list-item` rules in the scss): add class
 name/ID constants first, build the DOM in a `generate*` function that reads
 from the `themeElements` array already passed into `createControllerPanel`,
-wire any interaction back through the `overlay` parameter (never through
-synthetic DOM events), and extend `defaultStrings.js` for any new label.
+build rows with `buildElementRow` (which registers them in `rows` under a
+new view key), wire any interaction back through the overlay engine (never
+through synthetic DOM events), and extend `defaultStrings.js` for any new
+label. A view rebuilt wholesale from `themeElements` should use
+`createLazySubView`, like Branched and Grouped.
+
+## Smoke testing
+
+There is no test suite. Changes to parsing, reconciliation or the panel are
+worth checking against a page with both Twig debug and render-cache debug
+comments (including a cache block with no wrapping element and a
+`position: sticky` element), after a DOM change, and across
+`destroy()` + `init()`: entry counts must stay stable across rescans.
